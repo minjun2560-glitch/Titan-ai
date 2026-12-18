@@ -1,61 +1,140 @@
-<!doctype html><html lang="ko"><head><meta charset="utf-8">
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="theme-color" content="#0b0e14"><link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon.png">
-<title>TITAN AI 4.0</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#0b0e14">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon.png">
+<title>TITAN AI 4.1</title>
 <style>
-:root{--bg:#0b0e14;--p:#131822;--l:#232b3a;--t:#e6e9ef;--m:#8892a6;--up:#ff4d5e;--dn:#3d8bff;--ac:#d4a84b}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--t);font:15px/1.45 -apple-system,"Apple SD Gothic Neo",sans-serif;padding:env(safe-area-inset-top) 12px calc(env(safe-area-inset-bottom) + 16px)}
-h1{font-size:18px;margin:14px 0 8px;letter-spacing:.5px}h1 b{color:var(--ac)}
+:root{--bg:#0b0e14;--p:#131822;--l:#232b3a;--t:#e6e9ef;--m:#8892a6;--up:#ff6475;--dn:#579bff;--ac:#d4a84b;--green:#65d69a}
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(ellipse at 50% -15%,#252033 0%,var(--bg) 48%);color:var(--t);font:15px/1.5 -apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo",sans-serif;padding:env(safe-area-inset-top) 14px calc(env(safe-area-inset-bottom) + 22px)}
+main{max-width:820px;margin:0 auto}
+.hero{display:flex;justify-content:space-between;align-items:center;padding:22px 3px 17px;border-bottom:1px solid var(--l);margin-bottom:15px}
+.eyebrow{font-size:9px;letter-spacing:2px;color:var(--ac);font-weight:800}
+h1{font-size:25px;margin:5px 0 0;letter-spacing:1px}h1 b{color:var(--ac)}h1 small{font-size:11px;color:var(--m);font-weight:500}
+.sub{font-size:10px;color:var(--m);letter-spacing:1.5px;margin-top:3px}
+.live{font-size:9px;color:var(--green);border:1px solid #28543e;border-radius:20px;padding:6px 9px;white-space:nowrap}
+.live i{display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--green);margin-right:5px;box-shadow:0 0 8px var(--green)}
+nav{display:flex;gap:7px}
+nav button,.btn{background:var(--p);color:var(--m);border:1px solid var(--l);padding:12px 8px;border-radius:11px;font-size:13px;font-weight:650}
+nav button{flex:1}
+nav button.on{color:#17130a;background:var(--ac);border-color:var(--ac);box-shadow:0 4px 16px #d4a84b30}
+#st{font-size:12px;color:var(--m);margin:12px 0;padding:11px 12px;border:1px solid var(--l);border-left:3px solid var(--ac);border-radius:10px;background:#131822d9;line-height:1.75}
+.btn{cursor:pointer;color:var(--t)}
+.btn.primary{width:100%;background:linear-gradient(135deg,#c99a37,#f0cf83);color:#17130a;border:0;font-size:14px;box-shadow:0 5px 18px #d4a84b24}
+.btn:disabled{opacity:.55;cursor:wait}
+.c{background:linear-gradient(145deg,#171e2a,#111721);border:1px solid var(--l);border-radius:14px;padding:14px;margin-bottom:10px}
+.r{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.sc{font-size:28px;font-weight:800;color:var(--ac);font-variant-numeric:tabular-nums}
 .n{font-variant-numeric:tabular-nums}.m{color:var(--m)}.up{color:var(--up)}.dn{color:var(--dn)}
-nav{display:flex;gap:6px}nav button,.btn{flex:1;background:var(--p);color:var(--m);border:1px solid var(--l);padding:10px;border-radius:8px;font-size:14px}
-nav button.on{color:var(--bg);background:var(--ac);border-color:var(--ac);font-weight:600}.btn{flex:none;color:var(--t)}
-#st{font-size:12px;color:var(--m);margin:10px 0;padding:8px 10px;border-left:3px solid var(--ac);background:var(--p)}
-.c{background:var(--p);border:1px solid var(--l);border-radius:10px;padding:12px;margin-bottom:8px}
-.r{display:flex;justify-content:space-between;align-items:baseline;gap:8px}.sc{font-size:26px;font-weight:700;color:var(--ac)}
-.g{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:8px;font-size:12px}.g span{display:block;color:var(--m)}
-#d{position:fixed;inset:0;background:var(--bg);overflow:auto;padding:env(safe-area-inset-top) 12px 24px;display:none}
-canvas{width:100%;height:300px;background:var(--p);border-radius:10px}table{width:100%;border-collapse:collapse;font-size:12px;margin:6px 0 12px}
-td,th{padding:5px 4px;border-bottom:1px solid var(--l);text-align:right}th:first-child,td:first-child{text-align:left}th{color:var(--m);font-weight:400}
-</style></head><body>
-<h1>TITAN <b>AI</b> 4.0</h1>
-<nav id="tabs"></nav><div id="st"></div>
-<button class="btn" onclick="scan()">스캔 시작</button><div id="list" style="margin-top:10px"></div>
+.g{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px 7px;margin-top:11px;font-size:12px}
+.g span{display:block;color:var(--m);font-size:10px;margin-bottom:2px}
+.reasons{font-size:11px;color:var(--m);margin-top:10px;padding-top:9px;border-top:1px solid #252d3a}
+#d{position:fixed;z-index:5;inset:0;background:var(--bg);overflow:auto;padding:env(safe-area-inset-top) 14px 24px;display:none}
+#d>*{max-width:790px;margin-left:auto;margin-right:auto}
+canvas{display:block;width:100%;height:280px;background:var(--p);border:1px solid var(--l);border-radius:12px}
+table{width:100%;border-collapse:collapse;font-size:12px;margin:7px 0 14px}
+td,th{padding:7px 5px;border-bottom:1px solid var(--l);text-align:right}
+th:first-child,td:first-child{text-align:left}th{color:var(--m);font-weight:500}
+.foot{padding:25px 4px 10px;text-align:center;color:var(--m);display:flex;flex-direction:column;gap:5px}
+.foot b{color:var(--ac);letter-spacing:2px;font-size:12px}.foot span{font-size:10px;letter-spacing:1.6px}.foot small{font-size:9px}
+.empty{text-align:center;padding:24px 12px;color:var(--m);font-size:13px}
+@media(min-width:700px){body{padding-left:24px;padding-right:24px}.c{padding:17px}.hero{padding-top:28px}}
+</style>
+</head>
+<body>
+<main>
+<header class="hero">
+  <div><div class="eyebrow">MARKET INTELLIGENCE PLATFORM</div><h1>TITAN <b>AI</b> <small>4.1</small></h1><div class="sub">DATA-DRIVEN MARKET SCANNER</div></div>
+  <div class="live"><i></i>SYSTEM ONLINE</div>
+</header>
+<nav id="tabs" aria-label="시장 선택"></nav>
+<div id="st" role="status">서버 연결 확인 중…</div>
+<button id="scanbtn" class="btn primary" onclick="scan()">↻ 시장 스캔 시작</button>
+<section id="list" style="margin-top:12px" aria-live="polite"></section>
 <div id="d"></div>
+<footer class="foot"><b>TITAN AI</b><span>CREATED BY YU MINJUN</span><small>분석 참고용 · 지연 일봉 데이터 · 투자 판단과 주문은 사용자 책임</small></footer>
+</main>
 <script>
-const $=s=>document.querySelector(s),M=["KOSPI","KOSDAQ","US"];let mk="KOSPI";
+const $=s=>document.querySelector(s),M=["KOSPI","KOSDAQ","US"];let mk="KOSPI",pollTimer=null,loading=false;
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const fm=(v,d=2)=>v==null?"-":Number(v).toLocaleString("ko-KR",{maximumFractionDigits:d});
 const pc=v=>v==null?"-":(v*100).toFixed(1)+"%";
 async function api(p,o){const r=await fetch(p,o);if(!r.ok)throw new Error((await r.json().catch(()=>({}))).detail||r.status);return r.json()}
-$("#tabs").innerHTML=M.map(m=>`<button data-m="${m}" onclick="mk='${m}';load()">${m=="US"?"미국(S&P500)":m}</button>`).join("");
+$("#tabs").innerHTML=M.map(m=>`<button data-m="${m}" onclick="mk='${m}';load()">${m==="US"?"미국 · S&P500":m}</button>`).join("");
+function statusText(s,t,sc){
+ let out="일봉 종가 기준 지연 데이터 · 실시간 아님";
+ if(t.asof)out+=`<br>데이터 기준일 ${esc(t.asof)} · 분석 ${t.analyzed}/${t.universe}종목`;
+ if(sc.running)out+="<br>⏳ 스캔 진행 중 · 결과를 자동으로 확인하고 있어요";
+ else if(sc.last_error)out+=`<br>⚠ 오류: ${esc(sc.last_error)}`;
+ else if(sc.last_ok)out+=`<br>✓ 마지막 스캔 완료 ${esc(sc.last_ok)}`;
+ if(t.scanned_at)out+=`<br>결과 저장 ${esc(t.scanned_at)}`;
+ return out;
+}
 async function load(){
- document.querySelectorAll("nav button").forEach(b=>b.classList.toggle("on",b.dataset.m==mk));
- $("#list").innerHTML="";$("#st").textContent="불러오는 중…";
- try{const[s,t]=await Promise.all([api("/api/status"),api("/api/top10/"+mk).catch(e=>({err:e.message}))]);const sc=s.scan[mk]||{};
-  $("#st").innerHTML="일봉 종가 기준 지연 데이터 (실시간 아님)"+(t.asof?`<br>데이터 기준일 ${t.asof} · 스캔 ${t.scanned_at} · 분석 ${t.analyzed}/${t.universe}종목`:"")
-   +(sc.running?"<br>스캔 중…":"")+(sc.last_ok?`<br>마지막 정상 ${sc.last_ok}`:"")+(sc.last_error?`<br>오류: ${esc(sc.last_error)}`:"");
-  if(t.err){$("#list").innerHTML=`<p class="m">${esc(t.err)}</p>`;return}
-  $("#list").innerHTML=t.rows.map((r,i)=>`<div class="c" onclick="det('${esc(r.code)}','${esc(r.name)}')"><div class="r"><div><b>${i+1}. ${esc(r.name)}</b> <span class="m">${esc(r.code)}</span><br>
-  <span class="n">${fm(r.price)}</span> <span class="n ${r.chg>=0?"up":"dn"}">${r.chg>0?"+":""}${r.chg}%</span> <span class="m">${r.date}</span></div><div class="sc n">${r.score}</div></div>
-  <div class="g n"><div><span>추세강도(ADX)</span>${r.adx}</div><div><span>위험등급</span>${r.risk_grade}</div><div><span>손익비</span>${r.rr}</div>
-  <div><span>매수 검토</span>${fm(r.entry[0])}~${fm(r.entry[1])}</div><div><span>손절</span>${fm(r.stop)}</div><div><span>목표</span>${fm(r.target)}</div></div>
-  <div class="m" style="font-size:12px;margin-top:8px">${r.reasons.map(esc).join(" · ")}</div></div>`).join("")}
- catch(e){$("#st").textContent="서버 오류: "+e.message}}
-async function scan(){try{await api("/api/scan/"+mk,{method:"POST"});setTimeout(load,1500)}catch(e){$("#st").textContent=e.message}}
-async function det(code,name){const d=$("#d");d.style.display="block";d.innerHTML=`<p class="m">${esc(name)} 불러오는 중…</p>`;
- try{const j=await api(`/api/stock/${mk}/${code}`),a=j.analysis,b=j.backtest;
-  d.innerHTML=`<button class="btn" onclick="$('#d').style.display='none'">‹ 목록</button><h1>${esc(name)} <span class="m">${esc(code)}</span></h1>
-  <canvas id="cv"></canvas><p class="n m">노란선 SMA20 · 회색선 SMA60 · 기준일 ${a.date} (지연)</p>
-  <div class="c n">손절 ${fm(a.stop)} · 목표 ${fm(a.target)} · 손익비 ${a.rr}<br>1% 손실 한도 기준 ${fm(a.shares,0)}주 (자본 1,000만 가정)<br>${esc(a.scenario)}</div>
-  <b>기저확률 (과거 분포, 예측 아님)</b><table class="n"><tr><th>기간</th><th>상승</th><th>횡보</th><th>하락</th></tr>${Object.entries(a.scenarios).map(([h,s])=>`<tr><td>${h}일</td><td>${pc(s.up)}</td><td>${pc(s.flat)}</td><td>${pc(s.down)}</td></tr>`).join("")}</table>
-  <b>백테스트 (다음날 시가 체결, 비용 반영)</b><table class="n"><tr><th></th><th>누적</th><th>CAGR</th><th>MDD</th><th>승률</th><th>거래</th></tr>
-  ${[["전체",b.full],["앞 70%",b.in_sample],["뒤 30%",b.out_sample],["보유(전체)",b.buyhold_full]].map(([k,m])=>m?`<tr><td>${k}</td><td>${pc(m.cum)}</td><td>${pc(m.cagr)}</td><td>${pc(m.mdd)}</td><td>${m.trades?pc(m.win):"-"}</td><td>${m.trades||"-"}</td></tr>`:`<tr><td>${k}</td><td colspan=5>데이터 부족</td></tr>`).join("")}</table>
-  <p class="m" style="font-size:12px">${esc(b.note)}</p>`;draw($("#cv"),j.candles)}
- catch(e){d.innerHTML=`<button class="btn" onclick="$('#d').style.display='none'">‹ 목록</button><p>${esc(e.message)}</p>`}}
-function draw(cv,k){const W=cv.width=cv.clientWidth*2,H=cv.height=600,x=cv.getContext("2d"),hi=Math.max(...k.map(a=>a[2])),lo=Math.min(...k.map(a=>a[3])),w=W/k.length,y=v=>H-(v-lo)/(hi-lo)*(H-20)-10;
- k.forEach((a,j)=>{const u=a[4]>=a[1],cx=j*w+w/2;x.strokeStyle=x.fillStyle=u?"#ff4d5e":"#3d8bff";x.lineWidth=2;x.beginPath();x.moveTo(cx,y(a[2]));x.lineTo(cx,y(a[3]));x.stroke();x.fillRect(j*w+1,Math.min(y(a[1]),y(a[4])),w-2,Math.max(2,Math.abs(y(a[1])-y(a[4]))))});
- [[5,"#d4a84b"],[6,"#8892a6"]].forEach(([i,c])=>{x.strokeStyle=c;x.beginPath();k.forEach((a,j)=>j?x.lineTo(j*w+w/2,y(a[i])):x.moveTo(j*w+w/2,y(a[i])));x.stroke()})}
-if("serviceWorker"in navigator)navigator.serviceWorker.register("sw.js");
+ if(loading)return;loading=true;
+ document.querySelectorAll("nav button").forEach(b=>b.classList.toggle("on",b.dataset.m===mk));
+ try{
+  const [s,t]=await Promise.all([api("/api/status"),api("/api/top10/"+mk).catch(e=>({err:e.message}))]);
+  const sc=s.scan[mk]||{};
+  $("#st").innerHTML=statusText(s,t,sc);
+  if(t.err){
+   $("#list").innerHTML=`<div class="c empty">${esc(t.err)}<br><br>${sc.running?"스캔이 끝날 때까지 잠시 기다려 줘.":"스캔 시작 버튼을 눌러 분석을 시작해 줘."}</div>`;
+  }else{
+   $("#list").innerHTML=t.rows.map((r,i)=>`<article class="c" onclick="det('${esc(r.code)}','${esc(r.name)}')" role="button" tabindex="0">
+    <div class="r"><div><b>${i+1}. ${esc(r.name)}</b> <span class="m">${esc(r.code)}</span><br>
+    <span class="n">${fm(r.price)}</span> <span class="n ${r.chg>=0?"up":"dn"}">${r.chg>0?"+":""}${fm(r.chg)}%</span> <span class="m">${esc(r.date)}</span></div><div class="sc">${fm(r.score,1)}</div></div>
+    <div class="g n"><div><span>추세강도 · ADX</span>${fm(r.adx,1)}</div><div><span>위험등급</span>${esc(r.risk_grade)}</div><div><span>손익비</span>${fm(r.rr,2)}</div>
+    <div><span>매수 검토</span>${fm(r.entry[0])}~${fm(r.entry[1])}</div><div><span>손절</span>${fm(r.stop)}</div><div><span>목표</span>${fm(r.target)}</div></div>
+    <div class="reasons">${(r.reasons||[]).map(esc).join(" · ")}</div></article>`).join("");
+  }
+  const b=$("#scanbtn");
+  if(sc.running){b.disabled=true;b.textContent="분석 진행 중…"}
+  else{b.disabled=false;b.textContent="↻ 시장 스캔 시작"}
+ }catch(e){$("#st").textContent="서버 연결 오류: "+e.message}
+ finally{loading=false}
+}
+async function scan(){
+ const b=$("#scanbtn");if(b.disabled)return;
+ b.disabled=true;b.textContent="스캔 요청 중…";
+ try{
+  await api("/api/scan/"+mk,{method:"POST"});
+  $("#st").textContent="스캔 요청 완료 · 종목 데이터 수집과 분석을 진행하고 있어요.";
+  await load();
+ }catch(e){$("#st").textContent="스캔 오류: "+e.message;b.disabled=false;b.textContent="↻ 다시 스캔하기"}
+}
+async function det(code,name){
+ const d=$("#d");d.style.display="block";d.innerHTML=`<button class="btn" onclick="$('#d').style.display='none'">‹ 목록으로</button><p class="m">${esc(name)} 분석 불러오는 중…</p>`;
+ try{
+  const j=await api(`/api/stock/${mk}/${code}`),a=j.analysis,b=j.backtest;
+  d.innerHTML=`<button class="btn" onclick="$('#d').style.display='none'">‹ 목록으로</button><h1>${esc(name)} <span class="m">${esc(code)}</span></h1>
+  <canvas id="cv"></canvas><p class="m" style="font-size:11px">노란선 SMA20 · 회색선 SMA60 · 기준일 ${esc(a.date)} (지연)</p>
+  <div class="c n">손절 ${fm(a.stop)} · 목표 ${fm(a.target)} · 손익비 ${fm(a.rr)}<br>1% 손실 한도 기준 ${fm(a.shares,0)}주 (자본 1,000만 가정)<br>${esc(a.scenario)}</div>
+  <b>기저확률 · 과거 분포이며 예측 아님</b><table class="n"><tr><th>기간</th><th>상승</th><th>횡보</th><th>하락</th></tr>${Object.entries(a.scenarios).map(([h,s])=>`<tr><td>${h}일</td><td>${pc(s.up)}</td><td>${pc(s.flat)}</td><td>${pc(s.down)}</td></tr>`).join("")}</table>
+  <b>백테스트 · 다음날 시가 체결 가정</b><table class="n"><tr><th></th><th>누적</th><th>CAGR</th><th>MDD</th><th>승률</th><th>거래</th></tr>
+  ${[["전체",b.full],["앞 70%",b.in_sample],["뒤 30%",b.out_sample],["보유(전체)",b.buyhold_full]].map(([k,m])=>m?`<tr><td>${k}</td><td>${pc(m.cum)}</td><td>${pc(m.cagr)}</td><td>${pc(m.mdd)}</td><td>${m.trades?pc(m.win):"-"}</td><td>${m.trades||"-"}</td></tr>`:`<tr><td>${k}</td><td colspan="5">데이터 부족</td></tr>`).join("")}</table>
+  <p class="m" style="font-size:11px">${esc(b.note)}</p>`;
+  draw($("#cv"),j.candles);
+ }catch(e){d.innerHTML=`<button class="btn" onclick="$('#d').style.display='none'">‹ 목록으로</button><p>${esc(e.message)}</p>`}
+}
+function draw(cv,k){
+ const W=cv.width=cv.clientWidth*2,H=cv.height=560,x=cv.getContext("2d");
+ const hi=Math.max(...k.map(a=>a[2])),lo=Math.min(...k.map(a=>a[3])),w=W/k.length,y=v=>H-(v-lo)/(hi-lo||1)*(H-20)-10;
+ k.forEach((a,j)=>{const u=a[4]>=a[1],cx=j*w+w/2;x.strokeStyle=x.fillStyle=u?"#ff6475":"#579bff";x.lineWidth=2;x.beginPath();x.moveTo(cx,y(a[2]));x.lineTo(cx,y(a[3]));x.stroke();x.fillRect(j*w+1,Math.min(y(a[1]),y(a[4])),Math.max(1,w-2),Math.max(2,Math.abs(y(a[1])-y(a[4]))))});
+ [[5,"#d4a84b"],[6,"#8892a6"]].forEach(([i,c])=>{x.strokeStyle=c;x.lineWidth=2;x.beginPath();k.forEach((a,j)=>j?x.lineTo(j*w+w/2,y(a[i])):x.moveTo(j*w+w/2,y(a[i])));x.stroke()});
+}
+async function refreshStatus(){
+ if($("#d").style.display==="block")return;
+ await load();
+}
 load();
-</script></body></html>
+setInterval(refreshStatus,7000);
+if("serviceWorker"in navigator)navigator.serviceWorker.register("/sw.js").catch(()=>{});
+</script>
+</body>
+</html>
