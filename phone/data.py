@@ -1,10 +1,12 @@
-"""자동 데이터 수집. 모두 일봉 종가 기준 지연 데이터이며 실시간이 아니다.
-KR: pykrx(KRX 공개 통계) / US: Stooq 일봉 CSV + 위키피디아 S&P500 구성종목."""
-import io, datetime as dt
-import pandas as pd, requests
 
-UA = {"User-Agent": "Mozilla/5.0 (TitanAI/4.0)"}
-STATUS = {}  # 소스별 마지막 정상 수신 시각 / 마지막 오류
+"""지연 일봉 데이터 수집기. 실시간 시세나 매매 기능을 제공하지 않는다."""
+import datetime as dt
+import io
+import pandas as pd
+import requests
+
+STATUS = {}
+UA = {"User-Agent": "Mozilla/5.0 (compatible; TITAN-AI/4.1)"}
 
 
 class DataError(Exception):
@@ -12,89 +14,235 @@ class DataError(Exception):
 
 
 def _ok(src):
-    STATUS.setdefault(src, {})["last_ok"] = dt.datetime.now().isoformat(timespec="seconds")
+    STATUS.setdefault(src, {}).update(
+        last_ok=dt.datetime.now().isoformat(timespec="seconds"),
+        last_error=None
+    )
 
 
-def _err(src, e):
-    STATUS.setdefault(src, {})["last_error"] = f"{type(e).__name__}: {e}"
+def _err(src, exc):
+    STATUS.setdefault(src, {})["last_error"] = (
+        f"{type(exc).__name__}: {exc}"
+    )
 
 
-def _f(d):
-    return d.strftime("%Y%m%d")
+def _dates(days):
+    end = dt.date.today()
+    return (
+        (end - dt.timedelta(days=days)).strftime("%Y-%m-%d"),
+        end.strftime("%Y-%m-%d")
+    )
+
+
+def _standardize(df):
+    if df is None or df.empty:
+        raise DataError("시세 데이터가 비어 있습니다.")
+
+    if isinstance(df.columns, pd.MultiIndex):
+        df.columns = df.columns.get_level_values(0)
+
+    aliases = {
+        "Open": "open", "High": "high",
+        "Low": "low", "Close": "close",
+        "Volume": "volume", "Adj Close": "close",
+        "시가": "open", "고가": "high",
+        "저가": "low", "종가": "close",
+        "거래량": "volume"
+    }
+
+    df = df.rename(columns=aliases)
+    df.columns = [str(c).lower() for c in df.columns]
+
+    required = ["open", "high", "low", "close", "volume"]
+    missing = [c for c in required if c not in df.columns]
+
+    if missing:
+        raise DataError(
+            f"필수 시세 열 누락: {missing}; "
+            f"수신 열: {list(df.columns)}"
+        )
+
+    df = df[required].copy()
+    df.index = pd.to_datetime(df.index)
+
+    for col in required:
+        df[col] = pd.to_numeric(df[col], errors="coerce")
+
+    df = df.dropna(
+        subset=["open", "high", "low", "close", "volume"]
+    )
+
+    return df[df.volume > 0].sort_index()
 
 
 def kr_universe(market, top_n):
     try:
-        from pykrx import stock
-        for back in range(8):
-            d = dt.date.today() - dt.timedelta(days=back)
-            df = stock.get_market_ohlcv(_f(d), market=market)
-            if df is not None and len(df) and df["거래대금"].sum() > 0:
-                codes = list(df.sort_values("거래대금", ascending=False).head(top_n).index)
-                _ok("krx")
-                return codes, {c: stock.get_market_ticker_name(c) for c in codes}
-        raise DataError("최근 8일 내 KRX 거래일 데이터 없음")
-    except Exception as e:
-        _err("krx", e)
+        import FinanceDataReader as fdr
+
+        listing = fdr.StockListing("KRX")
+
+        if listing is None or listing.empty:
+            raise DataError("KRX 종목 목록이 비어 있습니다.")
+
+        market_col = (
+            "Market" if "Market" in listing.columns else "MarketId"
+        )
+        symbol_col = (
+            "Code" if "Code" in listing.columns else "Symbol"
+        )
+
+        if market_col not in listing.columns or symbol_col not in listing.columns:
+            raise DataError(
+                f"KRX 목록 열을 확인할 수 없습니다: {list(listing.columns)}"
+            )
+
+        listing = listing[
+            listing[market_col].astype(str).str.upper().str.contains(
+                market, na=False
+            )
+        ].copy()
+
+        listing = listing.dropna(subset=[symbol_col])
+        listing[symbol_col] = (
+            listing[symbol_col].astype(str).str.zfill(6)
+        )
+
+        if "Marcap" in listing.columns:
+            listing = listing.sort_values("Marcap", ascending=False)
+
+        codes = listing[symbol_col].head(top_n).tolist()
+        names = dict(
+            zip(listing[symbol_col], listing["Name"].astype(str))
+        )
+
+        if not codes:
+            raise DataError(f"{market} 종목을 찾지 못했습니다.")
+
+        _ok("krx")
+        return codes, names
+
+    except Exception as exc:
+        _err("krx", exc)
         raise
 
 
 def kr_history(code, days=900):
     try:
-        from pykrx import stock
-        e = dt.date.today()
-        s = e - dt.timedelta(days=days)
-        df = stock.get_market_ohlcv(_f(s), _f(e), code)
-        if df is None or df.empty:
-            raise DataError(f"{code}: 시세 없음")
-        df = df.rename(columns={"시가": "open", "고가": "high", "저가": "low", "종가": "close", "거래량": "volume"})
-        df = df[["open", "high", "low", "close", "volume"]]
-        df.index = pd.to_datetime(df.index)
-        try:  # 외국인/기관 순매수 거래대금. 실패하면 수급 지표는 점수에서 제외된다.
-            fl = stock.get_market_trading_value_by_date(_f(s), _f(e), code)
-            fl.index = pd.to_datetime(fl.index)
-            df["foreign"], df["inst"] = fl["외국인합계"], fl["기관합계"]
-        except Exception as ex:
-            _err("krx_flow", ex)
+        import FinanceDataReader as fdr
+
+        start, end = _dates(days)
+        df = _standardize(
+            fdr.DataReader(str(code).zfill(6), start, end)
+        )
+
         _ok("krx")
-        return df[df.volume > 0]
-    except Exception as e:
-        _err("krx", e)
+        return df
+
+    except Exception as exc:
+        _err("krx", exc)
         raise
 
 
 def kr_bench(market):
-    from pykrx import stock
-    e = dt.date.today()
-    s = e - dt.timedelta(days=900)
-    df = stock.get_index_ohlcv(_f(s), _f(e), "1001" if market == "KOSPI" else "2001")
-    df = df.rename(columns={"종가": "close"})
-    df.index = pd.to_datetime(df.index)
-    return df
+    try:
+        import FinanceDataReader as fdr
+
+        start, end = _dates(900)
+        symbol = "KS11" if market == "KOSPI" else "KQ11"
+
+        df = fdr.DataReader(symbol, start, end)
+
+        if df is None or df.empty or "Close" not in df.columns:
+            raise DataError(f"{market} 지수 데이터를 받지 못했습니다.")
+
+        out = df.rename(columns={"Close": "close", "종가": "close"})
+        out.index = pd.to_datetime(out.index)
+
+        return out[["close"]].dropna()
+
+    except Exception as exc:
+        _err("krx_index", exc)
+        raise
 
 
 def us_universe(market, top_n):
     try:
-        html = requests.get("https://en.wikipedia.org/wiki/List_of_S%26P_500_companies", headers=UA, timeout=20).text
-        t = pd.read_html(io.StringIO(html))[0]
-        sym = t["Symbol"].str.replace(".", "-", regex=False)
+        url = "https://en.wikipedia.org/wiki/List_of_S%26P_500_companies"
+
+        response = requests.get(url, headers=UA, timeout=20)
+        response.raise_for_status()
+
+        table = pd.read_html(io.StringIO(response.text))[0]
+        symbols = table["Symbol"].astype(str).str.replace(
+            ".", "-", regex=False
+        )
+
+        names = dict(zip(symbols, table["Security"].astype(str)))
+
         _ok("wikipedia")
-        return list(sym)[:top_n], dict(zip(sym, t["Security"]))
-    except Exception as e:
-        _err("wikipedia", e)
+        return symbols.head(top_n).tolist(), names
+
+    except Exception as exc:
+        _err("wikipedia", exc)
         raise
 
 
 def us_history(sym, days=900):
+    start, end = _dates(days)
+    errors = []
+
     try:
-        r = requests.get(f"https://stooq.com/q/d/l/?s={sym.lower()}.us&i=d", headers=UA, timeout=20)
-        r.raise_for_status()
-        if not r.text.startswith("Date"):
-            raise DataError(f"{sym}: Stooq가 CSV 대신 다른 응답을 반환 ({r.text[:60]!r})")
-        df = pd.read_csv(io.StringIO(r.text), parse_dates=["Date"], index_col="Date")
-        df.columns = [c.lower() for c in df.columns]
+        import yfinance as yf
+
+        raw = yf.download(
+            sym,
+            start=start,
+            end=end,
+            auto_adjust=False,
+            progress=False,
+            threads=False
+        )
+
+        df = _standardize(raw)
+        _ok("yfinance")
+        return df
+
+    except Exception as exc:
+        errors.append(
+            f"yfinance: {type(exc).__name__}: {exc}"
+        )
+        _err("yfinance", exc)
+
+    try:
+        url = (
+            f"https://stooq.com/q/d/l/"
+            f"?s={sym.lower()}.us&i=d"
+        )
+
+        response = requests.get(url, headers=UA, timeout=12)
+        response.raise_for_status()
+
+        if not response.text.startswith("Date,"):
+            raise DataError(
+                f"Stooq CSV 응답이 아닙니다: {response.text[:80]!r}"
+            )
+
+        raw = pd.read_csv(
+            io.StringIO(response.text),
+            parse_dates=["Date"],
+            index_col="Date"
+        )
+
+        df = _standardize(raw).tail(int(days * 0.8))
         _ok("stooq")
-        return df[df.volume > 0].tail(int(days * 0.7))
-    except Exception as e:
-        _err("stooq", e)
-        raise
+        return df
+
+    except Exception as exc:
+        _err("stooq", exc)
+        raise DataError(
+            "; ".join(
+                errors + [
+                    f"stooq: {type(exc).__name__}: {exc}"
+                ]
+            )
+        )
