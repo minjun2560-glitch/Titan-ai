@@ -195,14 +195,14 @@ def us_history(sym, days=900):
         import yfinance as yf
 
         ticker = yf.Ticker(sym)
-raw = ticker.history(
-    start=start,
-    end=end,
-    auto_adjust=False,
-    actions=False
-)
+        raw = ticker.history(
+            start=start,
+            end=end,
+            auto_adjust=False,
+            actions=False
+        )
 
-df = _standardize(raw)
+        df = _standardize(raw)
         _ok("yfinance")
         return df
 
