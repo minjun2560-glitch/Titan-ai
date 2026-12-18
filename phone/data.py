@@ -194,16 +194,15 @@ def us_history(sym, days=900):
     try:
         import yfinance as yf
 
-        raw = yf.download(
-            sym,
-            start=start,
-            end=end,
-            auto_adjust=False,
-            progress=False,
-            threads=False
-        )
+        ticker = yf.Ticker(sym)
+raw = ticker.history(
+    start=start,
+    end=end,
+    auto_adjust=False,
+    actions=False
+)
 
-        df = _standardize(raw)
+df = _standardize(raw)
         _ok("yfinance")
         return df
 
