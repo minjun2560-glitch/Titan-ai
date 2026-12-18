@@ -52,6 +52,7 @@ def _standardize(df):
 
     df = df.rename(columns=aliases)
     df.columns = [str(c).lower() for c in df.columns]
+    df = df.loc[:, ~df.columns.duplicated(keep="first")]
 
     required = ["open", "high", "low", "close", "volume"]
     missing = [c for c in required if c not in df.columns]
