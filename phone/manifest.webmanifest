@@ -1,1 +1,12 @@
-{"name":"TITAN AI 4.0","short_name":"TITAN","start_url":"/","display":"standalone","background_color":"#0b0e14","theme_color":"#0b0e14","icons":[{"src":"icon.png","sizes":"180x180","type":"image/png"}]}
+{
+  "name": "TITAN AI 4.1 · YU MINJUN",
+  "short_name": "TITAN AI",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#0b0e14",
+  "theme_color": "#0b0e14",
+  "icons": [
+    {"src": "icon.png", "sizes": "180x180", "type": "image/png"}
+  ]
+}
