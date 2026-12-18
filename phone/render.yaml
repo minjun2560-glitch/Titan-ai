@@ -1,0 +1,14 @@
+services:
+  - type: web
+    name: titan-ai
+    runtime: python
+    rootDir: phone
+    plan: free
+    region: singapore
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn server:app --host 0.0.0.0 --port $PORT
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.11.9
+      - key: UNIVERSE_TOP_N
+        value: "100"
