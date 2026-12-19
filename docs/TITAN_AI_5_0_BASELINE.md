@@ -99,16 +99,16 @@ scans(market TEXT PRIMARY KEY, ts TEXT, payload TEXT)
 
 ## 테스트 기반 및 실행
 
-`phone/tests/`에는 18개 결정적 테스트가 있으며 `phone/requirements-dev.txt`는 개발 테스트 의존성을 정의한다. 실행법과 테스트 격리 설명은 `phone/tests/README.md`를 참조한다.
+`phone/tests/`에는 현재 20개 테스트가 있으며 `phone/requirements-dev.txt`는 개발 테스트 의존성을 정의한다. 실행법과 테스트 격리 설명은 `phone/tests/README.md`를 참조한다. `.github/workflows/titan-ai-5.0-tests.yml`은 개발 브랜치 push마다 Python 3.11에서 실행한다.
 
 - 엔진: 이동평균·거래량 지표, 기존 분석 결과 구조, 비용·다음 거래일 체결을 포함한 백테스트 계산
-- API route contract: 기존 경로·HTTP method·JSON 호환 응답 키, 잘못된 시장 404; 테스트는 등록된 endpoint 함수를 직접 호출해 운영 lifespan 스캐너를 시작하지 않는다.
+- HTTP integration: HTTPX ASGI transport를 통해 status 200, GET scan 405 및 POST scan 200, 저장/미저장 TOP10 200/404, 종목 상세 200 구조와 잘못된 시장 404를 확인한다. ASGI lifespan을 실행하지 않아 운영 스캐너는 시작되지 않는다.
 - 데이터: 국내 공급자 오류·빈 데이터, yfinance 실패 후 Stooq fallback, 잘못된 fallback payload
 - DB: 새 DB의 테이블/제약, 기본 FREE entitlement, 초기화 멱등성, 구 legacy 경로 충돌 거부, user cascade
 
-로컬 실행 결과: **18 passed, 2 warnings** (Python 3.15.3, pytest 9.2.0). 경고 2개는 기존 `server.py`의 FastAPI `@app.on_event("startup")` deprecation 경고다. 이 단계에서 서버 생명주기 코드는 변경하지 않았다. Render runtime은 Python 3.11.9이므로 release 전 해당 버전 CI 재검증이 필요하다.
+기준선 단계의 로컬 결과는 **18 passed, 2 warnings** (Python 3.15.3, pytest 9.2.0)였다. 현재 단계에서 API 테스트를 HTTPX ASGI 통합으로 변경하고 DB 미래 스키마 거부 테스트를 추가했다. 실제 ASGI 요청을 Python 3.11 GitHub Actions에서 확인한다. 로컬 Python 3.15 Windows Proactor 이벤트 루프는 socketpair 생성에서 멈춰 새 HTTP integration suite의 로컬 재실행은 완료되지 않았다.
 
-API 테스트는 Windows Python의 ASGI 이벤트 루프가 socketpair 생성에서 멈춰 HTTP client 테스트를 사용하지 못했다. 따라서 현재 검증은 route 등록과 함수 응답 직렬화 구조에 대한 호환성 검사이며 실제 ASGI/네트워크 통합 검증은 아니다.
+경고 2개는 기존 `server.py`의 FastAPI `@app.on_event("startup")` deprecation 경고다. 이 단계에서 서버 생명주기 코드는 변경하지 않았다.
 
 기존 UI, API 구현, 인증, 사용자 소유권 적용, FREE/PRO API gate, PostgreSQL adapter, 알림 발송, 수급·테마 공급자, 전체 end-to-end HTTP 및 모바일 브라우저 테스트는 이번 기반 작업 범위에 포함되지 않는다.
 

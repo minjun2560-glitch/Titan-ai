@@ -91,6 +91,12 @@ def test_user_email_is_case_insensitive_and_owned_rows_cascade(tmp_path):
     path = tmp_path / "titan-v5.sqlite3"
     db.initialize_db(path)
     with db.connect_db(path) as connection:
+        user_columns = {
+            row[1] for row in connection.execute("pragma table_info(users)")
+        }
+        assert "password_hash" in user_columns
+        assert "password" not in user_columns
+
         connection.execute(
             "insert into users(id,email,password_hash) values(?,?,?)",
             ("u1", "one@example.com", "encoded-hash"),
@@ -119,3 +125,15 @@ def test_user_email_is_case_insensitive_and_owned_rows_cascade(tmp_path):
         assert connection.execute("select count(*) from watchlists").fetchone()[0] == 0
         assert connection.execute("select count(*) from saved_searches").fetchone()[0] == 0
         assert connection.execute("select count(*) from alerts").fetchone()[0] == 0
+
+
+def test_database_rejects_schema_version_from_the_future(tmp_path):
+    path = tmp_path / "future-schema.sqlite3"
+    with sqlite3.connect(path) as connection:
+        connection.execute("create table sentinel(id integer primary key)")
+        connection.execute("pragma user_version = 99")
+
+    with pytest.raises(RuntimeError, match="newer than supported"):
+        db.initialize_db(path)
+
+    assert table_names(path) == {"sentinel"}
