@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Union
 
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 DEFAULT_DB_PATH = Path(__file__).resolve().with_name("titan-ai-5.0.sqlite3")
 PathLike = Union[str, os.PathLike]
 
@@ -93,6 +93,144 @@ BEGIN
 END;
 """
 
+# Each migration is applied in order and recorded only after its SQL succeeds.
+# Version 1 is the isolated account/watchlist schema already deployed by the
+# 5.0 branch. Version 2 adds market-data storage without touching TITAN_DB.
+_MIGRATIONS = {
+    2: """
+    CREATE TABLE IF NOT EXISTS investor_flows (
+        market TEXT NOT NULL CHECK (market IN ('KOSPI', 'KOSDAQ')),
+        symbol TEXT NOT NULL CHECK (length(trim(symbol)) > 0),
+        trade_date TEXT NOT NULL,
+        investor_type TEXT NOT NULL CHECK (
+            investor_type IN ('individual', 'foreign', 'institution')
+        ),
+        net_buy REAL,
+        unit TEXT NOT NULL CHECK (length(trim(unit)) > 0),
+        source TEXT NOT NULL CHECK (length(trim(source)) > 0),
+        as_of TEXT NOT NULL,
+        retrieved_at TEXT NOT NULL,
+        is_delayed INTEGER NOT NULL CHECK (is_delayed IN (0, 1)),
+        coverage TEXT NOT NULL,
+        quality TEXT NOT NULL CHECK (quality IN ('measured', 'estimated', 'missing')),
+        PRIMARY KEY (market, symbol, trade_date, investor_type, source),
+        CHECK ((quality = 'missing' AND net_buy IS NULL) OR
+               (quality != 'missing' AND net_buy IS NOT NULL))
+    );
+    CREATE INDEX IF NOT EXISTS idx_investor_flows_lookup
+        ON investor_flows(market, symbol, trade_date DESC, investor_type);
+    CREATE INDEX IF NOT EXISTS idx_investor_flows_market_date
+        ON investor_flows(market, trade_date DESC, investor_type);
+
+    CREATE TABLE IF NOT EXISTS market_investor_flows (
+        market TEXT NOT NULL CHECK (market IN ('KOSPI', 'KOSDAQ')),
+        trade_date TEXT NOT NULL,
+        investor_type TEXT NOT NULL CHECK (
+            investor_type IN ('individual', 'foreign', 'institution')
+        ),
+        net_buy REAL,
+        unit TEXT NOT NULL CHECK (length(trim(unit)) > 0),
+        source TEXT NOT NULL CHECK (length(trim(source)) > 0),
+        as_of TEXT NOT NULL,
+        retrieved_at TEXT NOT NULL,
+        is_delayed INTEGER NOT NULL CHECK (is_delayed IN (0, 1)),
+        coverage TEXT NOT NULL,
+        quality TEXT NOT NULL CHECK (quality IN ('measured', 'estimated', 'missing')),
+        PRIMARY KEY (market, trade_date, investor_type, source),
+        CHECK ((quality = 'missing' AND net_buy IS NULL) OR
+               (quality != 'missing' AND net_buy IS NOT NULL))
+    );
+    CREATE INDEX IF NOT EXISTS idx_market_investor_flows_date
+        ON market_investor_flows(market, trade_date DESC, investor_type);
+
+    CREATE TABLE IF NOT EXISTS theme_memberships (
+        market TEXT NOT NULL CHECK (market IN ('KOSPI', 'KOSDAQ')),
+        theme_id TEXT NOT NULL CHECK (length(trim(theme_id)) > 0),
+        theme_name TEXT NOT NULL CHECK (length(trim(theme_name)) > 0),
+        symbol TEXT NOT NULL CHECK (length(trim(symbol)) > 0),
+        valid_from TEXT NOT NULL,
+        valid_to TEXT,
+        source TEXT NOT NULL CHECK (length(trim(source)) > 0),
+        as_of TEXT NOT NULL,
+        retrieved_at TEXT NOT NULL,
+        is_delayed INTEGER NOT NULL CHECK (is_delayed IN (0, 1)),
+        coverage TEXT NOT NULL,
+        PRIMARY KEY (market, theme_id, symbol, valid_from, source),
+        CHECK (valid_to IS NULL OR valid_to >= valid_from)
+    );
+    CREATE INDEX IF NOT EXISTS idx_theme_memberships_lookup
+        ON theme_memberships(market, theme_id, valid_from DESC);
+    CREATE INDEX IF NOT EXISTS idx_theme_memberships_symbol
+        ON theme_memberships(market, symbol, valid_from DESC);
+
+    CREATE TABLE IF NOT EXISTS theme_aggregates (
+        market TEXT NOT NULL CHECK (market IN ('KOSPI', 'KOSDAQ')),
+        theme_id TEXT NOT NULL CHECK (length(trim(theme_id)) > 0),
+        theme_name TEXT NOT NULL CHECK (length(trim(theme_name)) > 0),
+        trade_date TEXT NOT NULL,
+        flow_kind TEXT NOT NULL CHECK (
+            flow_kind IN ('constituent_aggregate', 'fund_flow')
+        ),
+        aggregate_key TEXT NOT NULL CHECK (length(trim(aggregate_key)) > 0),
+        constituent_turnover REAL,
+        individual_net_buy REAL,
+        foreign_net_buy REAL,
+        institution_net_buy REAL,
+        fund_net_flow REAL,
+        unit TEXT NOT NULL CHECK (length(trim(unit)) > 0),
+        source TEXT NOT NULL CHECK (length(trim(source)) > 0),
+        as_of TEXT NOT NULL,
+        retrieved_at TEXT NOT NULL,
+        is_delayed INTEGER NOT NULL CHECK (is_delayed IN (0, 1)),
+        coverage TEXT NOT NULL,
+        quality TEXT NOT NULL CHECK (quality IN ('measured', 'estimated', 'missing')),
+        PRIMARY KEY (market, theme_id, trade_date, flow_kind, aggregate_key, source),
+        CHECK (
+            (flow_kind = 'constituent_aggregate' AND fund_net_flow IS NULL) OR
+            (flow_kind = 'fund_flow' AND
+             constituent_turnover IS NULL AND individual_net_buy IS NULL AND
+             foreign_net_buy IS NULL AND institution_net_buy IS NULL AND
+             (fund_net_flow IS NOT NULL OR quality = 'missing'))
+        ),
+        CHECK (quality != 'missing' OR (
+            constituent_turnover IS NULL AND individual_net_buy IS NULL AND
+            foreign_net_buy IS NULL AND institution_net_buy IS NULL AND
+            fund_net_flow IS NULL
+        ))
+    );
+    CREATE INDEX IF NOT EXISTS idx_theme_aggregates_lookup
+        ON theme_aggregates(market, theme_id, trade_date DESC, flow_kind);
+
+    CREATE TABLE IF NOT EXISTS market_bars (
+        market TEXT NOT NULL CHECK (market IN ('KOSPI', 'KOSDAQ', 'US')),
+        symbol TEXT NOT NULL CHECK (length(trim(symbol)) > 0),
+        trade_date TEXT NOT NULL,
+        open REAL,
+        high REAL,
+        low REAL,
+        close REAL,
+        volume REAL,
+        turnover REAL,
+        currency TEXT NOT NULL CHECK (length(trim(currency)) > 0),
+        unit TEXT NOT NULL CHECK (length(trim(unit)) > 0),
+        source TEXT NOT NULL CHECK (length(trim(source)) > 0),
+        as_of TEXT NOT NULL,
+        retrieved_at TEXT NOT NULL,
+        is_delayed INTEGER NOT NULL CHECK (is_delayed IN (0, 1)),
+        coverage TEXT NOT NULL,
+        quality TEXT NOT NULL CHECK (quality IN ('measured', 'estimated', 'missing')),
+        PRIMARY KEY (market, symbol, trade_date, source),
+        CHECK (high IS NULL OR low IS NULL OR high >= low),
+        CHECK (quality != 'missing' OR (
+            open IS NULL AND high IS NULL AND low IS NULL AND close IS NULL AND
+            volume IS NULL AND turnover IS NULL
+        ))
+    );
+    CREATE INDEX IF NOT EXISTS idx_market_bars_lookup
+        ON market_bars(market, symbol, trade_date DESC);
+    """,
+}
+
 
 def _legacy_db_path():
     """Resolve the v4 path for collision checks only; never open it."""
@@ -135,11 +273,21 @@ def initialize_db(db_path: PathLike = None) -> Path:
                 f"Database schema {current_version} is newer than supported "
                 f"schema {SCHEMA_VERSION}"
             )
-        connection.executescript(_SCHEMA)
-        connection.execute(
-            "INSERT OR IGNORE INTO schema_migrations(version) VALUES (?)",
-            (SCHEMA_VERSION,),
-        )
+        if current_version == 0:
+            connection.executescript(_SCHEMA)
+            connection.execute(
+                "INSERT OR IGNORE INTO schema_migrations(version) VALUES (1)"
+            )
+            current_version = 1
+        for version in range(current_version + 1, SCHEMA_VERSION + 1):
+            sql = _MIGRATIONS.get(version)
+            if sql is None:
+                raise RuntimeError(f"Missing database migration {version}")
+            connection.executescript("BEGIN IMMEDIATE;\n" + sql)
+            connection.execute(
+                "INSERT INTO schema_migrations(version) VALUES (?)", (version,)
+            )
+            connection.commit()
         connection.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
         connection.commit()
     except Exception:
