@@ -17,4 +17,6 @@ Tests use deterministic OHLCV fixtures and stub provider responses; they do not 
 
 Authentication API tests use a fresh temporary V5 database per test, fake users, and a low-cost test Argon2 configuration. They never create a real account or use an external identity provider.
 
+Watchlist and saved-search API tests also use temporary V5 databases and test sessions. They do not run the saved filters against live market data or call external providers.
+
 The GitHub Actions workflow `.github/workflows/titan-ai-5.0-tests.yml` runs this suite on Python 3.11 for every push to `titan-ai-5.0` and supports manual dispatch. A failing pytest process fails the job. The current Render runtime is Python 3.11.9; confirm the Actions log's reported patch version before release.
