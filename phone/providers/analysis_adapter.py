@@ -81,6 +81,31 @@ def _validate_identifier(market: str, symbol: str) -> tuple[str, str]:
     return market, symbol.upper() if market == "US" else symbol
 
 
+def _validate_benchmark_symbol(market: str, benchmark_symbol: str) -> str:
+    """Require an explicitly supported market/index pair before any DB read."""
+    expected = {"KOSPI": "KS11", "KOSDAQ": "KQ11"}
+    if market not in MARKETS:
+        raise ValueError("unsupported market")
+    if market == "US":
+        raise ValueError("US benchmark symbol is not configured")
+    if benchmark_symbol != expected[market]:
+        raise ValueError(f"{market} requires benchmark symbol {expected[market]}")
+    return expected[market]
+
+
+def _validate_benchmark_dates(instrument: AnalysisSnapshot, benchmark: AnalysisSnapshot) -> None:
+    """Require every instrument date in its 60-session comparison window."""
+    if benchmark.frame.index[-1] < instrument.frame.index[-1]:
+        raise InvalidMarketData("benchmark does not cover the instrument's latest date")
+    required_dates = instrument.frame.index[-61:]
+    if len(required_dates) != 61:
+        raise InvalidMarketData("instrument lacks the 60-session comparison window")
+    missing = required_dates.difference(benchmark.frame.index)
+    if len(missing):
+        dates = ", ".join(day.strftime("%Y-%m-%d") for day in missing[:3])
+        raise InvalidMarketData(f"benchmark is missing required instrument dates: {dates}")
+
+
 def _timestamp(value, field: str, required: bool) -> Optional[str]:
     if value is None or not str(value).strip():
         if required:
@@ -233,13 +258,11 @@ def prepare_engine_inputs(
     db_path=None,
 ) -> tuple[AnalysisSnapshot, AnalysisSnapshot]:
     """Load an instrument and benchmark series explicitly from V5 storage."""
+    market, symbol = _validate_identifier(market, symbol)
+    benchmark_symbol = _validate_benchmark_symbol(market, benchmark_symbol)
     instrument = load_snapshot(market, symbol, db_path=db_path)
     benchmark = load_snapshot(market, benchmark_symbol, db_path=db_path)
-    if benchmark.frame.index[-1] < instrument.frame.index[-1]:
-        raise InvalidMarketData("benchmark does not cover the instrument's latest date")
-    aligned = benchmark.frame["close"].reindex(instrument.frame.index).ffill()
-    if len(aligned) < 61 or pd.isna(aligned.iloc[-61]) or pd.isna(aligned.iloc[-1]):
-        raise InvalidMarketData("benchmark does not cover the required 60-session comparison window")
+    _validate_benchmark_dates(instrument, benchmark)
     return instrument, benchmark
 
 
@@ -250,11 +273,7 @@ def analyze_snapshot(snapshot: AnalysisSnapshot, benchmark: AnalysisSnapshot, *,
     """
     if snapshot.market != benchmark.market:
         raise InvalidMarketData("instrument and benchmark markets differ")
-    if benchmark.frame.index[-1] < snapshot.frame.index[-1]:
-        raise InvalidMarketData("benchmark does not cover the instrument's latest date")
-    aligned = benchmark.frame["close"].reindex(snapshot.frame.index).ffill()
-    if len(aligned) < 61 or pd.isna(aligned.iloc[-61]) or pd.isna(aligned.iloc[-1]):
-        raise InvalidMarketData("benchmark does not cover the required 60-session comparison window")
+    _validate_benchmark_dates(snapshot, benchmark)
     if snapshot.evaluation_eligible is not False:
         raise InvalidMarketData("unexpected evaluation eligibility state")
     if engine_module is None:

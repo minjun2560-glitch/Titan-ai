@@ -172,8 +172,53 @@ def test_benchmark_and_instrument_are_loaded_separately(v5_db):
 def test_benchmark_without_engine_comparison_window_is_rejected(v5_db):
     _series(v5_db, count=139)
     _series(v5_db, symbol="KS11", count=139, start=date(2024, 5, 1))
-    with pytest.raises(InvalidMarketData, match="60-session comparison window"):
+    with pytest.raises(InvalidMarketData, match="missing required instrument dates"):
         prepare_engine_inputs("KOSPI", "005930", "KS11", db_path=v5_db)
+
+
+def test_missing_date_inside_required_comparison_window_is_rejected(v5_db):
+    _series(v5_db, count=145)
+    _series(v5_db, symbol="KS11", count=145)
+    required_missing = (date(2024, 1, 1) + timedelta(days=120)).isoformat()
+    with db.connect_db(v5_db) as connection:
+        connection.execute(
+            "DELETE FROM market_bars WHERE market='KOSPI' AND symbol='KS11' AND trade_date=?",
+            (required_missing,),
+        )
+    with pytest.raises(InvalidMarketData, match="missing required instrument dates"):
+        prepare_engine_inputs("KOSPI", "005930", "KS11", db_path=v5_db)
+
+
+def test_benchmark_ending_before_instrument_is_rejected(v5_db):
+    _series(v5_db, count=150)
+    _series(v5_db, symbol="KS11", count=139, start=date(2023, 12, 1))
+    with pytest.raises(InvalidMarketData, match="latest date"):
+        prepare_engine_inputs("KOSPI", "005930", "KS11", db_path=v5_db)
+
+
+@pytest.mark.parametrize("market,symbol", [("KOSPI", "KQ11"), ("KOSDAQ", "KS11"), ("US", "SPY")])
+def test_mismatched_or_unconfigured_benchmark_rejected_before_query(
+    market, symbol, monkeypatch, v5_db
+):
+    import providers.analysis_adapter as adapter
+
+    def query_must_not_run(*args, **kwargs):
+        raise AssertionError("benchmark mapping must be checked before database access")
+
+    monkeypatch.setattr(adapter, "load_snapshot", query_must_not_run)
+    stock = "005930" if market == "KOSPI" else "010950" if market == "KOSDAQ" else "AAPL"
+    with pytest.raises(ValueError, match="requires benchmark|not configured"):
+        adapter.prepare_engine_inputs(market, stock, symbol, db_path=v5_db)
+
+
+def test_kosdaq_accepts_only_kq11(v5_db):
+    _series(v5_db, symbol="010950", market="KOSDAQ", count=139)
+    _series(v5_db, symbol="KQ11", market="KOSDAQ", count=139)
+    instrument, benchmark = prepare_engine_inputs(
+        "KOSDAQ", "010950", "KQ11", db_path=v5_db
+    )
+    assert instrument.market == benchmark.market == "KOSDAQ"
+    assert benchmark.symbol == "KQ11"
 
 
 def test_existing_analysis_engine_accepts_adapter_inputs(v5_db):

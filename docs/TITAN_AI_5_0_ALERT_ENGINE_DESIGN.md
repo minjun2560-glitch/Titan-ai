@@ -177,16 +177,16 @@ V5 DB는 별도 SQLite 파일(`TITAN_DB_V5` 또는 기본 `phone/titan-ai-5.0.sq
 - `AnalysisSnapshot.frame`은 날짜 오름차순 `DatetimeIndex`와 `open`, `high`, `low`, `close`, `volume` 열만 가진 pandas DataFrame이다.
 - 출력 메타데이터는 `market`, `symbol`, `source`, 최신 행의 `as_of`, `retrieved_at`(없으면 `None`), 전체 구간 중 하나라도 지연이면 참인 `is_delayed`, 최신 행의 `quality`, `unit`, 전체 날짜별 `bar_provenance`를 포함한다.
 - `freshness`는 현재 `unknown`, `evaluation_eligible`는 항상 `False`다. 타임스탬프가 존재해도 거래소 캘린더 및 허용 연령 기준이 없으므로 신선함을 추정하지 않는다.
-- `prepare_engine_inputs(market, symbol, benchmark_symbol, db_path=None)`는 종목 및 기준지수 스냅샷을 각각 읽고 기준지수의 마지막 날짜와 엔진의 60거래 세션 상대강도 비교 지점이 종목 일봉에 맞춰 유효한지 확인한다. 기준지수 부재·오래된 날짜·비교 구간 누락은 예외 처리한다.
+- `prepare_engine_inputs(market, symbol, benchmark_symbol, db_path=None)`는 DB를 읽기 전에 시장별 기준지수를 확인한다. KOSPI에는 `KS11`, KOSDAQ에는 `KQ11`만 허용하며, US 기준지수는 이번 단계에서 설정하지 않아 거부한다. 종목 및 기준지수 스냅샷을 각각 읽은 후, 엔진의 60거래 세션 상대강도 비교 구간에 해당하는 종목 날짜 61개가 기준지수에 모두 존재하는지 검사한다. 누락 날짜를 `ffill()`로 채우지 않고 누락 날짜를 포함한 `InvalidMarketData`를 발생시킨다.
 - `analyze_snapshot(snapshot, benchmark, engine_module=None, **kwargs)`는 호출자가 명시적으로 요청할 때 기존 `engine.indicators()` 후 `engine.analyze()`를 실행한다. 이 함수 역시 네트워크 요청, API 경유, 종목 반복, 평가 실행을 수행하지 않는다.
 
 ### 실제 DB 컬럼과 검증
 
-SQL은 `market_bars`의 `market`, `symbol`, `trade_date`, `open`, `high`, `low`, `close`, `volume`, `unit`, `source`, `as_of`, `retrieved_at`, `is_delayed`, `quality` 컬럼을 파라미터 바인딩으로 조회한다. `turnover`, `currency`, `coverage`는 어댑터의 OHLCV 계산에 필요하지 않아 조회하지 않는다. `market_bars`는 현재 마이그레이션 스키마 버전 2에서 생성되며, 이 단계에서 DB 스키마/버전 변경은 없다.
+SQL은 `market_bars`의 `market`, `symbol`, `trade_date`, `open`, `high`, `low`, `close`, `volume`, `unit`, `source`, `as_of`, `retrieved_at`, `is_delayed`, `quality` 컬럼을 파라미터 바인딩으로 조회한다. `turnover`, `currency`, `coverage`는 어댑터의 OHLCV 계산에 필요하지 않아 조회하지 않는다. `market_bars` 테이블은 마이그레이션 버전 2에서 처음 생성됐으며, 현재 V5 DB 스키마 버전은 4다. 이 단계에서 DB 스키마/버전 변경은 없다.
 
 어댑터는 거래일 형식과 중복을 확인하고 날짜별 출처·단위·품질 불일치를 거부한다. 출처 및 단위는 비어 있으면 거부하고, `as_of`는 시간대 오프셋을 포함하는 ISO-8601 timestamp여야 한다. `retrieved_at`은 비어 있으면 `None`으로 보존하되 신선도를 승인하지 않는다. `quality=missing` 및 정의되지 않은 상태값은 거부한다. 바마다 숫자 유한성, 양수 OHLC, 거래량 양수, high/low와 open/close 관계를 확인한다. 정렬은 거래일 오름차순이고 중복일은 서로 다른 출처에서 들어온 경우도 거부한다.
 
-엔진은 지표 워밍업 뒤 80개 행 이상을 요구한다. `SMA60` 결측 제거로 최대 59개 초기 행이 빠질 수 있으므로 최소 입력은 139개 일봉으로 설정했다. 분석 결과 계산 자체가 성공하는지는 벤치마크 정렬 등 나머지 엔진 조건에도 달려 있다.
+엔진은 지표 워밍업 뒤 80개 행 이상을 요구한다. `SMA60` 결측 제거로 최대 59개 초기 행이 빠질 수 있으므로 최소 입력은 139개 일봉으로 설정했다. `engine.analyze()` 내부에는 benchmark forward fill이 있지만, 어댑터는 호출 전에 실제 기준지수 봉이 비교 구간의 각 종목 거래일에 있는지 검증한다. 날짜 불일치를 보정하지 않는다. 분석 결과 계산 자체가 성공하는지는 나머지 엔진 조건에도 달려 있다.
 
 ### 신선도 승인 경계 및 제한
 
@@ -194,6 +194,6 @@ SQL은 `market_bars`의 `market`, `symbol`, `trade_date`, `open`, `high`, `low`,
 
 현재 `market_bars`에는 `status` 컬럼이 없고, `quality`는 `measured`, `estimated`, `missing`만 허용한다. 따라서 Provider의 `error`/`unavailable` 상태는 이 테이블에서 표현할 수 없다. 그런 입력은 저장 레코드가 없어 조회 실패하거나, 명시적으로 `quality=missing`인 경우 거부된다. 별도의 Provider 오류 테이블은 있지만 종목별 바 상태와 연결되어 있지 않다. `retrieved_at` 컬럼은 DB에서 `NOT NULL`이므로 정상 저장 경로에서는 누락을 저장할 수 없으나, 빈 문자열은 가능해 어댑터가 결측으로 다룬다.
 
-기준지수는 별도 V5 `market_bars` 레코드로 제공해야 한다. KOSPI는 `KS11`, KOSDAQ은 `KQ11`, US는 호출자가 예를 들어 `SPY`처럼 기준지수 심볼을 명시한다. 기존 `data.py`의 공급자 또는 `/api/stock`은 호출하지 않는다. **V5 저장소에 기준지수 일봉을 채우는 작업, 최신 거래일/장 휴일 판정, stale threshold, 캐시, 평가 스케줄은 미구현**이다. 동일 심볼을 사용하는 호출자는 명시적으로 한 번 로드한 스냅샷 객체를 여러 계산에 전달할 수 있지만, 어댑터 자체에 전역 캐시는 없다.
+기준지수는 별도 V5 `market_bars` 레코드로 제공해야 한다. 이번 단계에서 KOSPI는 `KS11`, KOSDAQ은 `KQ11`만 허용하고, US 기준지수는 설정하지 않아 거부한다. 기존 `data.py`의 공급자 또는 `/api/stock`은 호출하지 않는다. **V5 저장소에 기준지수 일봉을 채우는 작업, 최신 거래일/장 휴일 판정, stale threshold, 캐시, 평가 스케줄은 미구현**이다. 동일 심볼을 사용하는 호출자는 명시적으로 한 번 로드한 스냅샷 객체를 여러 계산에 전달할 수 있지만, 어댑터 자체에 전역 캐시는 없다.
 
 11단계 테스트는 임시 SQLite와 생성된 fixture만 사용한다. 실제 데이터 출처의 정확성·이용권, V5 `market_bars` 데이터 적재, 거래소 캘린더 부재, 다중 공급자 우선순위는 여전히 미해결 제한이다.
