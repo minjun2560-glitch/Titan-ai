@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Union
 
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 DEFAULT_DB_PATH = Path(__file__).resolve().with_name("titan-ai-5.0.sqlite3")
 PathLike = Union[str, os.PathLike]
 
@@ -95,7 +95,7 @@ END;
 
 # Each migration is applied in order and recorded only after its SQL succeeds.
 # Version 1 is the isolated account/watchlist schema; version 2 adds market
-# data, and version 3 normalizes investor measures and their finality states.
+# data, version 3 normalizes investor measures, and version 4 adds sessions.
 _MIGRATIONS = {
     2: """
     CREATE TABLE IF NOT EXISTS investor_flows (
@@ -331,6 +331,31 @@ _MIGRATIONS = {
         will_retry INTEGER NOT NULL CHECK (will_retry IN (0, 1))
     );
     CREATE INDEX idx_provider_errors_time ON provider_errors(provider, occurred_at DESC);
+    """,
+    4: """
+    ALTER TABLE users ADD COLUMN username TEXT;
+    UPDATE users
+       SET username = 'legacy-' || lower(hex(id))
+     WHERE username IS NULL;
+    CREATE UNIQUE INDEX idx_users_username ON users(username COLLATE NOCASE);
+
+    CREATE TABLE sessions (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        token_hash TEXT NOT NULL UNIQUE CHECK (length(token_hash) = 64),
+        created_at TEXT NOT NULL,
+        expires_at TEXT NOT NULL,
+        revoked_at TEXT
+    );
+    CREATE INDEX idx_sessions_user_expires ON sessions(user_id, expires_at);
+
+    CREATE TABLE auth_rate_limits (
+        bucket_key TEXT PRIMARY KEY,
+        window_started_at INTEGER NOT NULL,
+        attempts INTEGER NOT NULL CHECK (attempts >= 0),
+        blocked_until INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE INDEX idx_auth_rate_limits_blocked ON auth_rate_limits(blocked_until);
     """,
 }
 

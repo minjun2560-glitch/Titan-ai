@@ -18,6 +18,8 @@ EXPECTED_TABLES = {
     "theme_memberships",
     "theme_aggregates",
     "market_bars",
+    "sessions",
+    "auth_rate_limits",
 }
 
 
@@ -159,7 +161,7 @@ def test_v1_database_migrates_to_v2_idempotently(tmp_path):
         assert connection.execute("pragma user_version").fetchone()[0] == db.SCHEMA_VERSION
         assert [row[0] for row in connection.execute(
             "select version from schema_migrations order by version"
-        )] == [1, 2, 3]
+        )] == [1, 2, 3, 4]
 
 
 def test_v2_investor_flow_rows_are_preserved_without_guessing_finality(tmp_path):
@@ -201,3 +203,31 @@ def test_v2_investor_flow_rows_are_preserved_without_guessing_finality(tmp_path)
         assert stock["source"] == "legacy-provider"
         assert market["metric_value"] is None
         assert market["status"] == "missing"
+
+
+def test_v3_migration_adds_username_and_sessions_without_losing_accounts(tmp_path):
+    path = tmp_path / "v3-account.sqlite3"
+    with sqlite3.connect(path) as connection:
+        connection.executescript(db._SCHEMA)
+        connection.execute("insert into schema_migrations(version) values (1)")
+        connection.execute("pragma user_version = 1")
+        connection.commit()
+        for version in (2, 3):
+            connection.executescript("BEGIN IMMEDIATE;\n" + db._MIGRATIONS[version])
+            connection.execute("insert into schema_migrations(version) values (?)", (version,))
+            connection.commit()
+        connection.execute(
+            "insert into users(id,email,password_hash) values(?,?,?)",
+            ("legacy-id", "legacy@example.invalid", "argon-hash"),
+        )
+        connection.execute("pragma user_version = 3")
+        connection.commit()
+
+    db.initialize_db(path)
+    db.initialize_db(path)
+    with db.connect_db(path) as connection:
+        user = connection.execute("select * from users where id='legacy-id'").fetchone()
+        assert user["username"] == "legacy-6c65676163792d6964"
+        assert user["password_hash"] == "argon-hash"
+        assert connection.execute("pragma user_version").fetchone()[0] == 4
+        assert connection.execute("select count(*) from sessions").fetchone()[0] == 0
