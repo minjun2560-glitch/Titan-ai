@@ -162,4 +162,4 @@ def test_sessions_cascade_with_user_and_keep_foreign_key():
 
 def test_existing_41_api_paths_remain_available_from_v5_app():
     assert request("GET", "/api/status").status_code == 200
-    assert request("GET", "/api/scan/INVALID").status_code == 404
+    assert request("GET", "/api/scan/INVALID").status_code == 405

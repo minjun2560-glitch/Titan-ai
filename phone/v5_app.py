@@ -1,5 +1,7 @@
 """TITAN AI 5.0 API entry point; keeps the 4.1 server module untouched."""
 
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from fastapi.routing import APIRoute
 
@@ -8,7 +10,13 @@ import server as legacy_server
 from auth_v5 import router as auth_router
 
 
-app = FastAPI(title="TITAN AI 5.0 API")
+@asynccontextmanager
+async def lifespan(_app):
+    db.initialize_db()
+    yield
+
+
+app = FastAPI(title="TITAN AI 5.0 API", lifespan=lifespan)
 app.include_router(auth_router)
 
 # Reuse the existing API endpoint objects to preserve their paths, methods,
@@ -18,8 +26,3 @@ app.router.routes.extend(
     route for route in legacy_server.app.routes
     if isinstance(route, APIRoute) and route.path.startswith("/api/")
 )
-
-
-@app.on_event("startup")
-def initialize_v5_database():
-    db.initialize_db()
