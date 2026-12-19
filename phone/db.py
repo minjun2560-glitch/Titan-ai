@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Union
 
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 DEFAULT_DB_PATH = Path(__file__).resolve().with_name("titan-ai-5.0.sqlite3")
 PathLike = Union[str, os.PathLike]
 
@@ -94,8 +94,8 @@ END;
 """
 
 # Each migration is applied in order and recorded only after its SQL succeeds.
-# Version 1 is the isolated account/watchlist schema already deployed by the
-# 5.0 branch. Version 2 adds market-data storage without touching TITAN_DB.
+# Version 1 is the isolated account/watchlist schema; version 2 adds market
+# data, and version 3 normalizes investor measures and their finality states.
 _MIGRATIONS = {
     2: """
     CREATE TABLE IF NOT EXISTS investor_flows (
@@ -228,6 +228,109 @@ _MIGRATIONS = {
     );
     CREATE INDEX IF NOT EXISTS idx_market_bars_lookup
         ON market_bars(market, symbol, trade_date DESC);
+    """,
+    3: """
+    ALTER TABLE investor_flows RENAME TO investor_flows_v2;
+    CREATE TABLE investor_flows (
+        market TEXT NOT NULL CHECK (market IN ('KOSPI', 'KOSDAQ')),
+        symbol TEXT NOT NULL CHECK (length(trim(symbol)) > 0),
+        trade_date TEXT NOT NULL,
+        investor_type TEXT NOT NULL CHECK (
+            investor_type IN ('individual', 'foreign', 'institution')
+        ),
+        metric_code TEXT NOT NULL CHECK (length(trim(metric_code)) > 0),
+        metric_value TEXT,
+        unit TEXT NOT NULL CHECK (length(trim(unit)) > 0),
+        original_value TEXT,
+        original_unit TEXT NOT NULL CHECK (length(trim(original_unit)) > 0),
+        source TEXT NOT NULL CHECK (length(trim(source)) > 0),
+        as_of TEXT NOT NULL,
+        retrieved_at TEXT NOT NULL,
+        is_delayed INTEGER NOT NULL CHECK (is_delayed IN (0, 1)),
+        coverage TEXT NOT NULL,
+        quality TEXT NOT NULL CHECK (quality IN ('measured', 'estimated', 'missing')),
+        status TEXT NOT NULL CHECK (
+            status IN ('preliminary', 'final', 'missing', 'unavailable', 'error')
+        ),
+        PRIMARY KEY (market, symbol, trade_date, investor_type, metric_code, source),
+        CHECK (
+            (status IN ('preliminary', 'final') AND metric_value IS NOT NULL AND
+             original_value IS NOT NULL AND quality IN ('measured', 'estimated')) OR
+            (status IN ('missing', 'unavailable', 'error') AND
+             metric_value IS NULL AND original_value IS NULL AND quality = 'missing')
+        )
+    );
+    INSERT INTO investor_flows
+    (market,symbol,trade_date,investor_type,metric_code,metric_value,unit,
+     original_value,original_unit,source,as_of,retrieved_at,is_delayed,coverage,
+     quality,status)
+    SELECT market,symbol,trade_date,investor_type,'net_buy',
+           CASE WHEN net_buy IS NULL THEN NULL ELSE CAST(net_buy AS TEXT) END,
+           unit,
+           CASE WHEN net_buy IS NULL THEN NULL ELSE CAST(net_buy AS TEXT) END,
+           unit,source,as_of,retrieved_at,is_delayed,coverage,quality,
+           CASE WHEN quality='missing' THEN 'missing' ELSE 'preliminary' END
+    FROM investor_flows_v2;
+    DROP TABLE investor_flows_v2;
+    CREATE INDEX idx_investor_flows_lookup
+        ON investor_flows(market, symbol, trade_date DESC, investor_type, metric_code);
+    CREATE INDEX idx_investor_flows_market_date
+        ON investor_flows(market, trade_date DESC, investor_type, metric_code);
+
+    ALTER TABLE market_investor_flows RENAME TO market_investor_flows_v2;
+    CREATE TABLE market_investor_flows (
+        market TEXT NOT NULL CHECK (market IN ('KOSPI', 'KOSDAQ')),
+        trade_date TEXT NOT NULL,
+        investor_type TEXT NOT NULL CHECK (
+            investor_type IN ('individual', 'foreign', 'institution')
+        ),
+        metric_code TEXT NOT NULL CHECK (length(trim(metric_code)) > 0),
+        metric_value TEXT,
+        unit TEXT NOT NULL CHECK (length(trim(unit)) > 0),
+        original_value TEXT,
+        original_unit TEXT NOT NULL CHECK (length(trim(original_unit)) > 0),
+        source TEXT NOT NULL CHECK (length(trim(source)) > 0),
+        as_of TEXT NOT NULL,
+        retrieved_at TEXT NOT NULL,
+        is_delayed INTEGER NOT NULL CHECK (is_delayed IN (0, 1)),
+        coverage TEXT NOT NULL,
+        quality TEXT NOT NULL CHECK (quality IN ('measured', 'estimated', 'missing')),
+        status TEXT NOT NULL CHECK (
+            status IN ('preliminary', 'final', 'missing', 'unavailable', 'error')
+        ),
+        PRIMARY KEY (market, trade_date, investor_type, metric_code, source),
+        CHECK (
+            (status IN ('preliminary', 'final') AND metric_value IS NOT NULL AND
+             original_value IS NOT NULL AND quality IN ('measured', 'estimated')) OR
+            (status IN ('missing', 'unavailable', 'error') AND
+             metric_value IS NULL AND original_value IS NULL AND quality = 'missing')
+        )
+    );
+    INSERT INTO market_investor_flows
+    (market,trade_date,investor_type,metric_code,metric_value,unit,original_value,
+     original_unit,source,as_of,retrieved_at,is_delayed,coverage,quality,status)
+    SELECT market,trade_date,investor_type,'net_buy',
+           CASE WHEN net_buy IS NULL THEN NULL ELSE CAST(net_buy AS TEXT) END,
+           unit,
+           CASE WHEN net_buy IS NULL THEN NULL ELSE CAST(net_buy AS TEXT) END,
+           unit,source,as_of,retrieved_at,is_delayed,coverage,quality,
+           CASE WHEN quality='missing' THEN 'missing' ELSE 'preliminary' END
+    FROM market_investor_flows_v2;
+    DROP TABLE market_investor_flows_v2;
+    CREATE INDEX idx_market_investor_flows_date
+        ON market_investor_flows(market, trade_date DESC, investor_type, metric_code);
+
+    CREATE TABLE provider_errors (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        provider TEXT NOT NULL,
+        endpoint TEXT NOT NULL,
+        error_kind TEXT NOT NULL,
+        error_code TEXT,
+        occurred_at TEXT NOT NULL,
+        attempt INTEGER NOT NULL CHECK (attempt > 0),
+        will_retry INTEGER NOT NULL CHECK (will_retry IN (0, 1))
+    );
+    CREATE INDEX idx_provider_errors_time ON provider_errors(provider, occurred_at DESC);
     """,
 }
 

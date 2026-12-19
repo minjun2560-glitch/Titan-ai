@@ -6,9 +6,11 @@ zero. The schema distinguishes measured and estimated values.
 """
 
 from dataclasses import dataclass
+from decimal import Decimal
 from typing import Literal, Optional
 
 DataQuality = Literal["measured", "estimated", "missing"]
+FlowStatus = Literal["preliminary", "final", "missing", "unavailable", "error"]
 FlowKind = Literal["constituent_aggregate", "fund_flow"]
 Market = Literal["KOSPI", "KOSDAQ", "US"]
 
@@ -29,9 +31,25 @@ class InvestorFlow:
     symbol: str
     trade_date: str
     investor_type: Literal["individual", "foreign", "institution"]
-    net_buy: Optional[float]
+    metric_code: str
+    metric_value: Optional[Decimal]
     unit: str
     provenance: DataProvenance
+    status: FlowStatus
+    original_value: Optional[Decimal]
+    original_unit: str
+
+    @classmethod
+    def from_source(cls, market, symbol, trade_date, investor_type, metric_code,
+                    value, source_unit, provenance, status):
+        from .units import normalize_metric
+        normalized, normalized_unit = normalize_metric(metric_code, value, source_unit)
+        return cls(market, symbol, trade_date, investor_type, metric_code,
+                   normalized, normalized_unit, provenance, status,
+                   None if value is None else Decimal(str(value)), source_unit)
+
+    def __post_init__(self):
+        _validate_flow_measure(self.metric_value, self.original_value, self.status, self.provenance)
 
 
 @dataclass(frozen=True)
@@ -39,9 +57,25 @@ class MarketInvestorFlow:
     market: Literal["KOSPI", "KOSDAQ"]
     trade_date: str
     investor_type: Literal["individual", "foreign", "institution"]
-    net_buy: Optional[float]
+    metric_code: str
+    metric_value: Optional[Decimal]
     unit: str
     provenance: DataProvenance
+    status: FlowStatus
+    original_value: Optional[Decimal]
+    original_unit: str
+
+    @classmethod
+    def from_source(cls, market, trade_date, investor_type, metric_code,
+                    value, source_unit, provenance, status):
+        from .units import normalize_metric
+        normalized, normalized_unit = normalize_metric(metric_code, value, source_unit)
+        return cls(market, trade_date, investor_type, metric_code,
+                   normalized, normalized_unit, provenance, status,
+                   None if value is None else Decimal(str(value)), source_unit)
+
+    def __post_init__(self):
+        _validate_flow_measure(self.metric_value, self.original_value, self.status, self.provenance)
 
 
 @dataclass(frozen=True)
@@ -98,3 +132,15 @@ class ThemeAggregate:
                 raise ValueError("fund flow cannot contain constituent aggregates")
         elif self.flow_kind == "constituent_aggregate" and self.fund_net_flow is not None:
             raise ValueError("constituent aggregate cannot contain fund_net_flow")
+
+
+def _validate_flow_measure(value, original_value, status, provenance):
+    if status in ("preliminary", "final"):
+        if value is None or original_value is None:
+            raise ValueError(f"{status} flow requires both normalized and source values")
+        if provenance.quality == "missing":
+            raise ValueError("available flow cannot have missing quality")
+    elif value is not None or original_value is not None:
+        raise ValueError(f"{status} flow must keep values null")
+    elif provenance.quality != "missing":
+        raise ValueError(f"{status} flow requires missing quality")

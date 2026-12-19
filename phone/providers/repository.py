@@ -1,6 +1,6 @@
 """Persistence helpers for canonical provider records in the isolated v5 DB."""
 
-from typing import Iterable, Sequence
+from typing import Iterable
 
 import db
 from .schemas import InvestorFlow, MarketInvestorFlow, MarketBar, ThemeAggregate, ThemeMembership
@@ -11,16 +11,41 @@ def _provenance_values(record):
     return (p.source, p.as_of, p.retrieved_at, int(p.is_delayed), p.coverage, p.quality)
 
 
+def _flow_values(record):
+    value = record.metric_value
+    original = record.original_value
+    return (
+        record.metric_code,
+        None if value is None else str(value),
+        record.unit,
+        None if original is None else str(original),
+        record.original_unit,
+        *_provenance_values(record),
+        record.status,
+    )
+
+
 def save_investor_flows(records: Iterable[InvestorFlow], db_path=None):
     with db.connect_db(db_path) as connection:
         connection.executemany(
             """INSERT INTO investor_flows
-            (market,symbol,trade_date,investor_type,net_buy,unit,source,as_of,
-             retrieved_at,is_delayed,coverage,quality)
-            VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (market,symbol,trade_date,investor_type,metric_code,metric_value,unit,
+             original_value,original_unit,source,as_of,retrieved_at,is_delayed,
+             coverage,quality,status)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+            ON CONFLICT(market,symbol,trade_date,investor_type,metric_code,source)
+            DO UPDATE SET metric_value=excluded.metric_value, unit=excluded.unit,
+                original_value=excluded.original_value,
+                original_unit=excluded.original_unit, as_of=excluded.as_of,
+                retrieved_at=excluded.retrieved_at, is_delayed=excluded.is_delayed,
+                coverage=excluded.coverage, quality=excluded.quality,
+                status=excluded.status
+            WHERE investor_flows.status != 'final'
+              AND (excluded.status='final' OR
+                   (investor_flows.status='preliminary' AND
+                    excluded.status='preliminary' AND excluded.as_of>investor_flows.as_of))""",
             [(
-                r.market, r.symbol, r.trade_date, r.investor_type, r.net_buy,
-                r.unit, *_provenance_values(r),
+                r.market, r.symbol, r.trade_date, r.investor_type, *_flow_values(r),
             ) for r in records],
         )
 
@@ -29,12 +54,23 @@ def save_market_investor_flows(records: Iterable[MarketInvestorFlow], db_path=No
     with db.connect_db(db_path) as connection:
         connection.executemany(
             """INSERT INTO market_investor_flows
-            (market,trade_date,investor_type,net_buy,unit,source,as_of,
-             retrieved_at,is_delayed,coverage,quality)
-            VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
+            (market,trade_date,investor_type,metric_code,metric_value,unit,
+             original_value,original_unit,source,as_of,retrieved_at,is_delayed,
+             coverage,quality,status)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+            ON CONFLICT(market,trade_date,investor_type,metric_code,source)
+            DO UPDATE SET metric_value=excluded.metric_value, unit=excluded.unit,
+                original_value=excluded.original_value,
+                original_unit=excluded.original_unit, as_of=excluded.as_of,
+                retrieved_at=excluded.retrieved_at, is_delayed=excluded.is_delayed,
+                coverage=excluded.coverage, quality=excluded.quality,
+                status=excluded.status
+            WHERE market_investor_flows.status != 'final'
+              AND (excluded.status='final' OR
+                   (market_investor_flows.status='preliminary' AND
+                    excluded.status='preliminary' AND excluded.as_of>market_investor_flows.as_of))""",
             [(
-                r.market, r.trade_date, r.investor_type, r.net_buy, r.unit,
-                *_provenance_values(r),
+                r.market, r.trade_date, r.investor_type, *_flow_values(r),
             ) for r in records],
         )
 
@@ -92,9 +128,46 @@ def get_investor_flows(market: str, symbol: str, start: str, end: str, db_path=N
         return connection.execute(
             """SELECT * FROM investor_flows
             WHERE market=? AND symbol=? AND trade_date BETWEEN ? AND ?
-            ORDER BY trade_date, investor_type""",
+            ORDER BY trade_date, investor_type, metric_code""",
             (market, symbol, start, end),
         ).fetchall()
+
+
+def get_market_investor_flows(market: str, start: str, end: str, db_path=None):
+    with db.connect_db(db_path) as connection:
+        return connection.execute(
+            """SELECT * FROM market_investor_flows
+            WHERE market=? AND trade_date BETWEEN ? AND ?
+            ORDER BY trade_date, investor_type, metric_code""",
+            (market, start, end),
+        ).fetchall()
+
+
+def log_provider_error(provider: str, endpoint: str, error_kind: str,
+                       occurred_at: str, attempt: int, will_retry: bool,
+                       error_code: str = None, db_path=None):
+    with db.connect_db(db_path) as connection:
+        connection.execute(
+            """INSERT INTO provider_errors
+            (provider,endpoint,error_kind,error_code,occurred_at,attempt,will_retry)
+            VALUES (?,?,?,?,?,?,?)""",
+            (provider, endpoint, error_kind, error_code, occurred_at, attempt,
+             int(will_retry)),
+        )
+
+
+def persist_provider_error(event, db_path=None):
+    """Compatible error sink for ProviderCallManager; excludes tokens/payloads."""
+    log_provider_error(
+        provider=event.provider,
+        endpoint=event.endpoint,
+        error_kind=event.error_kind,
+        occurred_at=event.occurred_at,
+        attempt=event.attempt,
+        will_retry=event.will_retry,
+        error_code=event.error_code,
+        db_path=db_path,
+    )
 
 
 def get_theme_members(market: str, theme_id: str, on_date: str, db_path=None):
