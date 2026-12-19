@@ -68,4 +68,6 @@ No DB migration was needed. Existing schema version 4 already contains
 updated_at)`, a user foreign key with cascade delete, per-user unique names,
 and an `(user_id,is_enabled)` index. The creation quota check and insert run in
 one `BEGIN IMMEDIATE` transaction, so parallel requests cannot exceed the
-limit. Foreign-owned and nonexistent IDs return the same `404`.
+limit. Alert names are not unique in the existing schema, so repeated names
+create separate rules identified by their IDs. Foreign-owned and nonexistent
+IDs return the same `404`.

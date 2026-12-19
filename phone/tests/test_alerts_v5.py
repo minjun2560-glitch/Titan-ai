@@ -207,13 +207,13 @@ def test_concurrent_alert_creation_cannot_exceed_free_limit():
         assert connection.execute("select count(*) from alerts").fetchone()[0] == ALERT_LIMITS["FREE"]
 
 
-def test_concurrent_duplicate_names_are_rejected_by_database_constraint():
+def test_concurrent_same_name_rules_create_separate_stable_ids():
     token = account("alert_duplicate")
 
-    def create(_):
-        return request("POST", "/api/v5/alerts", token=token,
-                       json=payload(name="Same name")).status_code
-
     with ThreadPoolExecutor(max_workers=2) as pool:
-        results = list(pool.map(create, range(2)))
-    assert sorted(results) == [201, 409]
+        responses = list(pool.map(lambda _: request(
+            "POST", "/api/v5/alerts", token=token,
+            json=payload(name="Same name"),
+        ), range(2)))
+    assert [response.status_code for response in responses] == [201, 201]
+    assert len({response.json()["alert"]["id"] for response in responses}) == 2
