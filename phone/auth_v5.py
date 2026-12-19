@@ -22,7 +22,8 @@ _dummy_hash = _hasher.hash(secrets.token_urlsafe(32))
 _USERNAME = re.compile(r"^[A-Za-z0-9_]{3,32}$")
 SESSION_TTL = timedelta(days=7)
 LOGIN_WINDOW_SECONDS = 15 * 60
-LOGIN_MAX_FAILURES = 10
+LOGIN_MAX_FAILURES = 10  # maximum attempts per username and source IP
+LOGIN_MAX_IP_ATTEMPTS = 50
 REGISTER_WINDOW_SECONDS = 60 * 60
 REGISTER_MAX_REQUESTS = 5
 
@@ -87,6 +88,10 @@ def _consume_registration_limit(request: Request):
     limited = False
     with db.connect_db() as connection:
         connection.execute("BEGIN IMMEDIATE")
+        connection.execute(
+            "DELETE FROM auth_rate_limits WHERE window_started_at < ? AND blocked_until <= ?",
+            (now - REGISTER_WINDOW_SECONDS, now),
+        )
         row = connection.execute(
             "SELECT window_started_at,attempts,blocked_until FROM auth_rate_limits WHERE bucket_key=?",
             (key,),
@@ -115,41 +120,48 @@ def _login_bucket(request: Request, username: str) -> str:
     return _bucket_key("login", f"{_request_ip(request)}\0{username.casefold()}")
 
 
-def _check_login_block(request: Request, username: str):
+def _consume_login_attempt(request: Request, username: str):
+    """Atomically limit both one username and all names from a source IP."""
     now = int(time.time())
+    user_key = _login_bucket(request, username)
+    ip_key = _bucket_key("login-ip", _request_ip(request))
+    limits = ((user_key, LOGIN_MAX_FAILURES), (ip_key, LOGIN_MAX_IP_ATTEMPTS))
+    limited = False
     with db.connect_db() as connection:
-        row = connection.execute(
-            "SELECT blocked_until FROM auth_rate_limits WHERE bucket_key=?",
-            (_login_bucket(request, username),),
-        ).fetchone()
-    if row and row[0] > now:
+        connection.execute("BEGIN IMMEDIATE")
+        connection.execute(
+            "DELETE FROM auth_rate_limits WHERE window_started_at < ? AND blocked_until <= ?",
+            (now - REGISTER_WINDOW_SECONDS, now),
+        )
+        rows = {
+            key: connection.execute(
+                "SELECT window_started_at,attempts,blocked_until FROM auth_rate_limits WHERE bucket_key=?",
+                (key,),
+            ).fetchone()
+            for key, _ in limits
+        }
+        if any(row and row[2] > now for row in rows.values()):
+            limited = True
+        else:
+            for key, maximum in limits:
+                row = rows[key]
+                if not row or now - row[0] >= LOGIN_WINDOW_SECONDS:
+                    started, attempts = now, 1
+                else:
+                    started, attempts = row[0], row[1] + 1
+                blocked_until = now + LOGIN_WINDOW_SECONDS if attempts >= maximum else 0
+                connection.execute(
+                    """INSERT INTO auth_rate_limits(bucket_key,window_started_at,attempts,blocked_until)
+                       VALUES(?,?,?,?) ON CONFLICT(bucket_key) DO UPDATE SET
+                       window_started_at=excluded.window_started_at, attempts=excluded.attempts,
+                       blocked_until=excluded.blocked_until""",
+                    (key, started, attempts, blocked_until),
+                )
+    if limited:
         raise HTTPException(429, "로그인 시도가 제한되었습니다. 잠시 후 다시 시도해 주세요.")
 
 
-def _record_login_failure(request: Request, username: str):
-    now = int(time.time())
-    key = _login_bucket(request, username)
-    with db.connect_db() as connection:
-        connection.execute("BEGIN IMMEDIATE")
-        row = connection.execute(
-            "SELECT window_started_at,attempts FROM auth_rate_limits WHERE bucket_key=?",
-            (key,),
-        ).fetchone()
-        if not row or now - row[0] >= LOGIN_WINDOW_SECONDS:
-            started, attempts = now, 1
-        else:
-            started, attempts = row[0], row[1] + 1
-        blocked_until = now + LOGIN_WINDOW_SECONDS if attempts >= LOGIN_MAX_FAILURES else 0
-        connection.execute(
-            """INSERT INTO auth_rate_limits(bucket_key,window_started_at,attempts,blocked_until)
-               VALUES(?,?,?,?) ON CONFLICT(bucket_key) DO UPDATE SET
-               window_started_at=excluded.window_started_at, attempts=excluded.attempts,
-               blocked_until=excluded.blocked_until""",
-            (key, started, attempts, blocked_until),
-        )
-
-
-def _clear_login_failures(request: Request, username: str):
+def _clear_login_attempts(request: Request, username: str):
     with db.connect_db() as connection:
         connection.execute("DELETE FROM auth_rate_limits WHERE bucket_key=?",
                            (_login_bucket(request, username),))
@@ -213,7 +225,7 @@ def register(payload: RegisterRequest, request: Request):
 @router.post("/login")
 def login(payload: LoginRequest, request: Request):
     username = payload.username
-    _check_login_block(request, username)
+    _consume_login_attempt(request, username)
     with db.connect_db() as connection:
         row = connection.execute(
             "SELECT id,password_hash,is_active FROM users WHERE username=? COLLATE NOCASE",
@@ -226,10 +238,9 @@ def login(payload: LoginRequest, request: Request):
     except (VerifyMismatchError, VerificationError, InvalidHashError):
         valid = False
     if not row or not row[2] or not valid:
-        _record_login_failure(request, username)
         raise HTTPException(401, "사용자명 또는 비밀번호가 올바르지 않습니다.",
                             headers={"WWW-Authenticate": "Bearer"})
-    _clear_login_failures(request, username)
+    _clear_login_attempts(request, username)
     token = secrets.token_urlsafe(48)
     created_at = _now()
     expires_at = created_at + SESSION_TTL

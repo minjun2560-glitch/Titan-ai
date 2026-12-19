@@ -1,4 +1,6 @@
 import asyncio
+from concurrent.futures import ThreadPoolExecutor
+import logging
 import sqlite3
 
 import httpx
@@ -71,7 +73,8 @@ def test_password_and_username_input_validation():
     assert request("POST", "/api/v5/auth/register",
                    json={"username": "valid_user", "password": "short"}).status_code == 422
     assert request("POST", "/api/v5/auth/register", json={
-        "username": "valid_user", "password": "correct-horse-battery", "email": "a@b.c",
+        "username": "valid_user", "password": "correct-horse-battery",
+        "email": "a@b.c", "plan": "PRO",
     }).status_code == 422
 
 
@@ -84,6 +87,8 @@ def test_login_session_me_and_session_token_hash_storage():
     assert payload["token_type"] == "bearer"
     assert len(token) >= 60
     assert payload["user"]["plan"] == "FREE"
+    assert not ({"email", "password", "password_hash", "access_token"}
+                & payload["user"].keys())
     assert request("GET", "/api/v5/auth/me", headers=bearer(token)).json() == {
         "user": payload["user"]
     }
@@ -93,6 +98,7 @@ def test_login_session_me_and_session_token_hash_storage():
     assert len(session["token_hash"]) == 64
     assert session["expires_at"] == payload["expires_at"]
     assert session["revoked_at"] is None
+    assert "set-cookie" not in response.headers
 
 
 def test_wrong_password_and_unknown_user_have_same_response():
@@ -133,6 +139,9 @@ def test_me_uses_authenticated_owner_and_never_accepts_client_identity():
     assert response.status_code == 200
     assert response.json()["user"]["username"] == "titan_user"
     assert response.json()["user"]["id"] != other_id
+    assert response.json()["user"]["plan"] == "FREE"
+    forged = request("GET", "/api/v5/auth/me?plan=PRO", headers=bearer(token_one))
+    assert forged.json()["user"]["plan"] == "FREE"
 
 
 def test_login_failures_are_rate_limited():
@@ -146,8 +155,40 @@ def test_login_failures_are_rate_limited():
 
 def test_registration_is_rate_limited_by_client_address():
     for index in range(auth_v5.REGISTER_MAX_REQUESTS):
-        assert register(username=f"user_{index}").status_code == 201
+        assert request("POST", "/api/v5/auth/register",
+                       headers={"X-Forwarded-For": f"198.51.100.{index+1}"},
+                       json={"username": f"user_{index}",
+                             "password": "correct-horse-battery"}).status_code == 201
     assert register(username="user_extra").status_code == 429
+
+
+def test_login_rate_limit_cannot_be_bypassed_by_changing_usernames_or_forwarded_ip():
+    for index in range(auth_v5.LOGIN_MAX_IP_ATTEMPTS):
+        response = request(
+            "POST", "/api/v5/auth/login",
+            headers={"X-Forwarded-For": f"198.51.100.{index+1}"},
+            json={"username": f"target_{index}", "password": "incorrect-password-long"},
+        )
+        assert response.status_code == 401
+    blocked = request("POST", "/api/v5/auth/login",
+                      headers={"X-Forwarded-For": "203.0.113.25"},
+                      json={"username": "another_target", "password": "incorrect-password-long"})
+    assert blocked.status_code == 429
+
+
+def test_expired_rate_limit_buckets_are_pruned():
+    old_key = "old-bucket-digest"
+    with db.connect_db() as connection:
+        connection.execute(
+            "insert into auth_rate_limits(bucket_key,window_started_at,attempts,blocked_until) values(?,?,?,?)",
+            (old_key, 1, 1, 1),
+        )
+    response = login(username="unknown_user", password="incorrect-password-long")
+    assert response.status_code == 401
+    with db.connect_db() as connection:
+        assert connection.execute(
+            "select count(*) from auth_rate_limits where bucket_key=?", (old_key,)
+        ).fetchone()[0] == 0
 
 
 def test_sessions_cascade_with_user_and_keep_foreign_key():
@@ -158,6 +199,34 @@ def test_sessions_cascade_with_user_and_keep_foreign_key():
         connection.execute("delete from users where id=?", (user_id,))
         assert connection.execute("select count(*) from sessions").fetchone()[0] == 0
         assert connection.execute("pragma foreign_key_check").fetchall() == []
+
+
+def test_parallel_login_writes_do_not_corrupt_session_rows():
+    assert register().status_code == 201
+    with ThreadPoolExecutor(max_workers=5) as pool:
+        responses = list(pool.map(lambda _: login(), range(5)))
+    assert all(response.status_code == 200 for response in responses)
+    with db.connect_db() as connection:
+        assert connection.execute("select count(*) from sessions").fetchone()[0] == 5
+        assert connection.execute("pragma foreign_key_check").fetchall() == []
+
+
+def test_credentials_and_tokens_do_not_appear_in_application_logs(caplog):
+    secret_password = "never-log-this-password-32"
+    with caplog.at_level(logging.DEBUG):
+        assert register(password=secret_password).status_code == 201
+        response = login(password=secret_password)
+    token = response.json()["access_token"]
+    log_output = caplog.text
+    assert secret_password not in log_output
+    assert token not in log_output
+
+
+def test_no_cross_origin_cors_access_is_enabled_by_default():
+    response = request("GET", "/api/v5/auth/me",
+                       headers={"Origin": "https://untrusted.example"})
+    assert response.status_code == 401
+    assert "access-control-allow-origin" not in response.headers
 
 
 def test_existing_41_api_paths_remain_available_from_v5_app():
