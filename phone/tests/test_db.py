@@ -1,0 +1,121 @@
+import sqlite3
+
+import pytest
+
+import db
+
+
+EXPECTED_TABLES = {
+    "schema_migrations",
+    "users",
+    "entitlements",
+    "watchlists",
+    "watchlist_items",
+    "saved_searches",
+    "alerts",
+}
+
+
+def table_names(path):
+    with sqlite3.connect(path) as connection:
+        return {
+            row[0]
+            for row in connection.execute(
+                "select name from sqlite_master where type='table'"
+            )
+        }
+
+
+def test_v5_database_initializes_separate_future_account_tables(tmp_path):
+    legacy_path = tmp_path / "v41-scans.sqlite3"
+    v5_path = tmp_path / "titan-v5.sqlite3"
+    with sqlite3.connect(legacy_path) as connection:
+        connection.execute("create table scans(market text primary key)")
+
+    db.initialize_db(v5_path)
+
+    assert EXPECTED_TABLES <= table_names(v5_path)
+    assert "scans" not in table_names(v5_path)
+    assert table_names(legacy_path) == {"scans"}
+
+
+def test_v5_schema_initialization_is_idempotent(tmp_path):
+    path = tmp_path / "titan-v5.sqlite3"
+
+    db.initialize_db(path)
+    db.initialize_db(path)
+
+    with sqlite3.connect(path) as connection:
+        assert connection.execute("pragma user_version").fetchone()[0] == db.SCHEMA_VERSION
+        assert connection.execute("select count(*) from schema_migrations").fetchone()[0] == 1
+
+
+def test_watchlist_items_require_owner_and_valid_market(tmp_path):
+    path = tmp_path / "titan-v5.sqlite3"
+    db.initialize_db(path)
+    with db.connect_db(path) as connection:
+        connection.execute(
+            "insert into users(id,email,password_hash) values(?,?,?)",
+            ("u1", "one@example.com", "test-hash"),
+        )
+        entitlement = connection.execute(
+            "select plan,status,source from entitlements where user_id=?", ("u1",)
+        ).fetchone()
+        assert tuple(entitlement) == ("FREE", "active", "system")
+        connection.execute(
+            "insert into watchlists(id,user_id,name) values(?,?,?)",
+            ("w1", "u1", "Core"),
+        )
+        connection.execute(
+            "insert into watchlist_items(watchlist_id,market,symbol) values(?,?,?)",
+            ("w1", "US", "AAPL"),
+        )
+
+        with pytest.raises(sqlite3.IntegrityError):
+            connection.execute(
+                "insert into watchlist_items(watchlist_id,market,symbol) values(?,?,?)",
+                ("w1", "INVALID", "X"),
+            )
+
+
+def test_v5_path_refuses_to_equal_legacy_titan_db(tmp_path, monkeypatch):
+    legacy_path = tmp_path / "legacy.sqlite3"
+    monkeypatch.setenv("TITAN_DB", str(legacy_path))
+    monkeypatch.setenv("TITAN_DB_V5", str(legacy_path))
+
+    with pytest.raises(ValueError, match="must not share"):
+        db.get_db_path()
+
+
+def test_user_email_is_case_insensitive_and_owned_rows_cascade(tmp_path):
+    path = tmp_path / "titan-v5.sqlite3"
+    db.initialize_db(path)
+    with db.connect_db(path) as connection:
+        connection.execute(
+            "insert into users(id,email,password_hash) values(?,?,?)",
+            ("u1", "one@example.com", "encoded-hash"),
+        )
+        connection.execute(
+            "insert into watchlists(id,user_id,name) values(?,?,?)",
+            ("w1", "u1", "Core"),
+        )
+        connection.execute(
+            "insert into saved_searches(id,user_id,name,filters_json) values(?,?,?,?)",
+            ("s1", "u1", "Momentum", "{}"),
+        )
+        connection.execute(
+            "insert into alerts(id,user_id,name,rule_json) values(?,?,?,?)",
+            ("a1", "u1", "Breakout", "{}"),
+        )
+        with pytest.raises(sqlite3.IntegrityError):
+            connection.execute(
+                "insert into users(id,email,password_hash) values(?,?,?)",
+                ("u2", "ONE@example.com", "other-hash"),
+            )
+
+        connection.execute("delete from users where id=?", ("u1",))
+
+        assert connection.execute("select count(*) from entitlements").fetchone()[0] == 0
+        assert connection.execute("select count(*) from watchlists").fetchone()[0] == 0
+        assert connection.execute("select count(*) from saved_searches").fetchone()[0] == 0
+        assert connection.execute("select count(*) from alerts").fetchone()[0] == 0

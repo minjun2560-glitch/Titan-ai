@@ -1,0 +1,5 @@
+fastapi
+numpy
+pandas
+requests
+pytest>=8.3,<10

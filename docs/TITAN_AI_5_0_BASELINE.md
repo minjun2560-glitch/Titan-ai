@@ -7,7 +7,8 @@
 - 기준 커밋: `d5a3c5bfbb83d6ac6e6a5eafc3e2956ef866d1cf` (`Refactor service worker for caching strategy`)
 - 이 문서는 4.1 기준 코드 읽기 결과와 5.0 개발 경계를 기록한다.
 - 현재 Render 서비스는 Free 플랜이고 Disk 페이지에서 Free compute의 디스크 미지원 안내를 확인했다. 실행 중 DB 파일의 실제 절대 경로, `TITAN_DB` override 유무, DB 백업본은 확인하지 못했다.
-- 운영 DB 백업 전에는 앱·테스트 코드를 수정하지 않는다. 이 문서는 분석 자료이며 기존 앱 동작에는 영향을 주지 않는다.
+- 제품 결정에 따라 기존 4.1 `scans` DB는 재생성 가능한 캐시로 취급하고, 복사·이관·수정·삭제하지 않는다. 5.0은 `TITAN_DB_V5`의 별도 경로와 새 스키마를 사용한다.
+- 이 단계는 테스트 기반과 DB 스키마만 추가했다. 기존 서비스 앱 시작 흐름에서 5.0 DB를 생성하거나 연결하지 않는다.
 
 ## 저장소 구성
 
@@ -65,7 +66,22 @@
 scans(market TEXT PRIMARY KEY, ts TEXT, payload TEXT)
 ```
 
-`scan`은 시장별 TOP 10 payload JSON을 replace 방식으로 저장한다. 사용자, 관심종목, 알림, 필터, 수급, 테마 테이블은 없다. 실제 파일 절대 경로와 운영 DB 파일/백업은 확인되지 않았다.
+`scan`은 시장별 TOP 10 payload JSON을 replace 방식으로 저장한다. 실제 파일 절대 경로와 `TITAN_DB` override는 확인되지 않았다.
+
+`phone/db.py`는 이 기존 연결과 독립적으로 작동한다. 명시 호출 `initialize_db()`만 새 DB를 만들며, 기본 파일명은 `titan-ai-5.0.sqlite3`, 배포 경로 override는 `TITAN_DB_V5`다. `TITAN_DB_V5`가 `TITAN_DB`와 같은 실제 경로를 가리키면 오류를 낸다. 모듈은 `server.py`에서 import되지 않으며 기존 `scans` 데이터를 읽거나 복사하지 않는다.
+
+5.0 schema version 1 테이블:
+
+| 테이블 | 역할 및 제약 |
+|---|---|
+| `schema_migrations` | 적용 schema 버전과 시각; `PRAGMA user_version` 병행 |
+| `users` | ID, case-insensitive unique email, `password_hash`만 보관(평문 비밀번호 열 없음), 활성 상태 |
+| `entitlements` | 계정별 FREE/PRO, 상태, 출처; 사용자 생성 시 FREE 기본 권한을 DB trigger로 생성 |
+| `watchlists`, `watchlist_items` | 사용자 소유 그룹과 KOSPI/KOSDAQ/US 종목; 중복 제한, FK cascade |
+| `saved_searches` | 사용자별 버전 지정 필터 JSON과 이름 |
+| `alerts` | 사용자별 버전 지정 규칙 JSON 및 활성 상태; 발송 기능 없음 |
+
+스키마는 사용자 인증·소유권 API, 결제, 광고, 알림 발송을 구현하지 않는다. 애플리케이션 계층이 추가될 때 각 요청의 소유자 확인 및 JSON 조건 검증을 해야 한다. PostgreSQL adapter/마이그레이션은 현재 범위에 없다.
 
 `phone/render.yaml`은 `rootDir: phone`, Python 3.11.9, `UNIVERSE_TOP_N=100`, Free plan을 선언한다. Render 서비스 화면에서도 Free 플랜과 디스크 비지원 메시지를 확인했다. Free 파일시스템의 데이터는 영속 저장소가 아니며 Shell/SSH가 제공되지 않는 서비스 상태이므로 지금 상태에서는 실행 중 DB 파일을 안전하게 읽어 백업할 수 없다. 운영 설정을 업그레이드하거나 배포하지 않는다.
 
@@ -81,24 +97,18 @@ scans(market TEXT PRIMARY KEY, ts TEXT, payload TEXT)
 
 권한은 서버에서 확인한다. 각 사용자 소유의 관심종목·저장 검색·알림은 요청 사용자 ID로 필터링한다. 외부 결제·광고·자동주문은 범위에서 제외한다.
 
-## 테스트 준비 목록
+## 테스트 기반 및 실행
 
-현재 테스트 파일과 자동화 테스트 실행 결과는 확인되지 않았다. DB 백업이 확보되고 개발 코드 작업이 허용된 뒤 아래 테스트를 추가한다.
+`phone/tests/`에는 18개 결정적 테스트가 있으며 `phone/requirements-dev.txt`는 개발 테스트 의존성을 정의한다. 실행법과 테스트 격리 설명은 `phone/tests/README.md`를 참조한다.
 
-1. **기존 API 계약:** status 필드, 스캔 시작 응답, TOP 10 결과, 종목 상세의 analysis/candles/backtest 구조와 404/502 동작.
-2. **엔진 회귀:** 고정 fixture OHLCV에 대해 지표 열, 위험도·손익비 구조, 백테스트 결과 구조가 변하지 않는지 확인.
-3. **지원 시장과 실패 처리:** KOSPI/KOSDAQ/US 라우팅, 잘못된 market, 데이터 없음, 공급원 오류.
-4. **신규 인증:** 비밀번호 해시 저장, 유효/무효 로그인, 세션 만료, 일반 응답에 비밀번호/해시 미노출.
-5. **소유권:** 다른 사용자 관심종목·필터·알림의 조회·수정·삭제 차단.
-6. **FREE/PRO:** 서버 단위 잠금, PRO 전용 범위의 비인증·FREE 접근 차단, UI만으로 권한 우회 불가.
-7. **수급·테마:** 원천이 없는 응답은 빈 상태/미지원으로 표시, 실제 출처·시각을 제공하는 경우만 값 표출, 실제 펀드 자금과 구성 종목 집계 분리.
-8. **캐시·검색 성능:** 동일 fixture와 동일 인스턴스에서 캐시 cold/warm p50·p95, API 호출 수, 수집 시간, 결과 정합성을 기록. 수치 없이 성능 향상을 주장하지 않음.
-9. **모바일 UI:** 기존 시장 탭·TOP10·상세 보기 유지, 신규 메뉴 폭·키보드·좁은 화면 확인.
+- 엔진: 이동평균·거래량 지표, 기존 분석 결과 구조, 비용·다음 거래일 체결을 포함한 백테스트 계산
+- API route contract: 기존 경로·HTTP method·JSON 호환 응답 키, 잘못된 시장 404; 테스트는 등록된 endpoint 함수를 직접 호출해 운영 lifespan 스캐너를 시작하지 않는다.
+- 데이터: 국내 공급자 오류·빈 데이터, yfinance 실패 후 Stooq fallback, 잘못된 fallback payload
+- DB: 새 DB의 테이블/제약, 기본 FREE entitlement, 초기화 멱등성, 구 legacy 경로 충돌 거부, user cascade
 
-### 구현 진행 게이트
+로컬 실행 결과: **18 passed, 2 warnings** (Python 3.15.3, pytest 9.2.0). 경고 2개는 기존 `server.py`의 FastAPI `@app.on_event("startup")` deprecation 경고다. 이 단계에서 서버 생명주기 코드는 변경하지 않았다. Render runtime은 Python 3.11.9이므로 release 전 해당 버전 CI 재검증이 필요하다.
 
-1. Render에서 실제 `TITAN_DB` 경로와 `titan.db` 유무를 확인한다.
-2. 파일을 확보할 수 있는 안전한 경로가 제공되면 SQLite 온라인 백업 또는 Render 지원 절차로 별도 백업본을 만들고 열기/무결성을 확인한다.
-3. 백업이 불가능한 경우에는 데이터 보존에 필요한 운영상 결정이 있어야 한다. 현재 서비스는 무료이며 DB 내용/파일을 읽을 수 없으므로 파일 변경을 선행하지 않는다.
-4. DB 게이트가 끝난 뒤 `titan-ai-5.0`에서 테스트 코드와 기능 코드를 추가하고 기존 API 회귀 검증을 수행한다.
+API 테스트는 Windows Python의 ASGI 이벤트 루프가 socketpair 생성에서 멈춰 HTTP client 테스트를 사용하지 못했다. 따라서 현재 검증은 route 등록과 함수 응답 직렬화 구조에 대한 호환성 검사이며 실제 ASGI/네트워크 통합 검증은 아니다.
+
+기존 UI, API 구현, 인증, 사용자 소유권 적용, FREE/PRO API gate, PostgreSQL adapter, 알림 발송, 수급·테마 공급자, 전체 end-to-end HTTP 및 모바일 브라우저 테스트는 이번 기반 작업 범위에 포함되지 않는다.
 
